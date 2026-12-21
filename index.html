@@ -287,6 +287,7 @@ a.el{color:var(--p);text-decoration:none;font-size:14px}
     <div class="ctitle" style="margin:0">Line Items</div>
     <div style="display:flex;gap:5px">
       <button class="btn bo bsm" id="btn-clear-job">🗑 Clear</button>
+      <button class="btn bo bsm" id="btn-alloc-job" title="Allocate in-stock serials to this job">📦 Allocate Stock</button>
       <button class="btn bp bsm" id="btn-save-job">💾 Save Job</button>
     </div>
   </div>
@@ -477,6 +478,19 @@ a.el{color:var(--p);text-decoration:none;font-size:14px}
     <div style="display:flex;gap:7px;justify-content:flex-end">
       <button class="btn bo" data-close="modal-stock">Cancel</button>
       <button class="btn bp" id="btn-stock-save">✓ Add to Stock</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Allocate Stock to Job -->
+<div class="modal-bg" id="modal-alloc">
+  <div class="modal" style="width:760px">
+    <div class="mhd"><span id="ma-title">Allocate Stock</span><button class="mclose" data-close="modal-alloc">&times;</button></div>
+    <div id="ma-body"></div>
+    <div id="ma-err" style="color:#991b1b;font-size:12px;margin:8px 0"></div>
+    <div style="display:flex;gap:7px;justify-content:flex-end">
+      <button class="btn bo" data-close="modal-alloc">Close</button>
+      <button class="btn bp" id="btn-alloc-save">✓ Allocate Selected</button>
     </div>
   </div>
 </div>
@@ -822,7 +836,8 @@ function unitRow(u){
   const{id,sns_pn,serial,qty,status,job_id,...data}=u;
   return{id,sns_pn,serial:serial||null,qty,status,job_id:job_id||null,data};
 }
-function newUnitId(){return Date.now()*1000+Math.floor(Math.random()*1000);}
+let lastUnitId=0;
+function newUnitId(){lastUnitId=Math.max(Date.now()*1000,lastUnitId+1);return lastUnitId;}
 function stockInHand(pn){return stockUnits.filter(u=>u.sns_pn===pn&&u.status==='in_stock').reduce((a,u)=>a+(u.qty||0),0);}
 // parts.inventory is the total of in-stock units for that part.
 function recalcInventory(pn){
@@ -961,6 +976,9 @@ function wireStock(){
   $id('btn-stock-add').addEventListener('click',openStockModal);
   $id('btn-stock-csv').addEventListener('click',stockCsv);
   $id('btn-stock-save').addEventListener('click',saveStockModal);
+  $id('btn-alloc-job').addEventListener('click',openAllocModal);
+  $id('btn-alloc-save').addEventListener('click',commitAlloc);
+  $id('ma-body').addEventListener('click',function(ev){const b=ev.target.closest('.ma-return');if(b)returnAllocated(parseInt(b.dataset.uid));});
   $id('ms-pn').addEventListener('input',stockModalMode);
   $id('stock-body').addEventListener('click',function(ev){
     const del=ev.target.closest('.su-del');if(del){removeUnit(parseInt(del.dataset.id));return;}
@@ -971,6 +989,145 @@ function wireStock(){
   $id('stock-body').addEventListener('change',function(ev){
     const i=ev.target.closest('.su-qty');if(i)setUnitQty(parseInt(i.dataset.id),parseInt(i.value));
   });
+}
+
+// ── STOCK ALLOCATION TO JOBS ──
+// An allocated unit keeps its serial, supplier and invoice, plus job_id. The
+// same details are copied to job.parts_used so the job keeps a permanent record.
+function usedEntry(u,jobId){
+  return{sns_pn:u.sns_pn,serial:u.serial||null,qty:u.qty,supplier:u.supplier||'',invoice_no:u.invoice_no||'',
+    invoice_date:u.invoice_date||'',cost:u.cost_ex_gst??null,from_stock:true,unit_id:u.id,allocated_date:new Date().toISOString().slice(0,10)};
+}
+function activePartLines(lines){
+  const out=[];let on=true;
+  (lines||[]).forEach(l=>{if(l.type==='section'){on=l.active!==false;return;}if(on)out.push(l);});
+  return out;
+}
+function neededByPn(lines){
+  const m=new Map();
+  activePartLines(lines).forEach(l=>m.set(l.sns_pn,(m.get(l.sns_pn)||0)+(l.qty||0)));
+  return m;
+}
+function fifo(a,b){return (a.received_date||'').localeCompare(b.received_date||'')||a.id-b.id;}
+
+// Take `qty` of a part from in-stock units (oldest first). Returns changed units.
+// Serialised units are taken whole; bulk units are split when only part is needed.
+function takeFromUnits(pn,qty,jobId,only){
+  let left=qty;const changed=[],used=[];
+  const src=stockUnits.filter(u=>u.sns_pn===pn&&u.status==='in_stock'&&(!only||only.includes(u.id))).sort(fifo);
+  for(const u of src){
+    if(left<=0)break;
+    const t=Math.min(left,u.qty);
+    if(t===u.qty){u.status='allocated';u.job_id=jobId;changed.push(u);used.push(usedEntry(u,jobId));}
+    else{
+      u.qty-=t;changed.push(u);
+      const n={...u,id:newUnitId(),qty:t,status:'allocated',job_id:jobId};
+      stockUnits.push(n);changed.push(n);used.push(usedEntry(n,jobId));
+    }
+    left-=t;
+  }
+  return{changed,used,short:left};
+}
+
+async function allocateBulkForJob(jobId,lines){
+  const used=[];let needSerials=0;const changed=[];
+  const snapshot=JSON.stringify(stockUnits);
+  try{
+    neededByPn(lines).forEach((qty,pn)=>{
+      const p=db.parts.find(x=>x.sns_pn===pn);if(!p)return;
+      if(p.serialised!==false){needSerials+=qty;return;}
+      const r=takeFromUnits(pn,qty,jobId);
+      changed.push(...r.changed);used.push(...r.used);
+    });
+    if(changed.length)await saveUnits([...new Map(changed.map(u=>[u.id,u])).values()]);
+  }catch(ex){stockUnits=JSON.parse(snapshot);throw ex;}
+  new Set(used.map(u=>u.sns_pn)).forEach(recalcInventory);
+  renderStock();
+  return{used,needSerials};
+}
+
+async function returnJobUnits(jobId){
+  if(!stockReady)return;
+  const units=stockUnits.filter(u=>u.job_id===jobId&&u.status==='allocated');
+  if(!units.length)return;
+  units.forEach(u=>{u.status='in_stock';u.job_id=null;});
+  try{await saveUnits(units);}catch(ex){console.warn('Return to stock failed',ex);alert('Job deleted, but returning its stock failed: '+(ex.message||ex));return;}
+  new Set(units.map(u=>u.sns_pn)).forEach(recalcInventory);renderStock();
+}
+
+let allocJobId=null;
+function allocJob(){
+  const nm=str('job-name');return db.jobs.find(x=>x.name===nm);
+}
+function openAllocModal(){
+  if(!stockReady){alert('Per-unit stock is not set up yet. Run the stock_units migration first (see docs/INVENTORY_BASELINE_RUNBOOK.md).');return;}
+  const j=allocJob();
+  if(!j){alert('Save the job first, then allocate stock to it.');return;}
+  if(j.status!=='Accepted'){alert('Stock is only allocated once a job is Accepted. Set the status to Accepted and save the job.');return;}
+  allocJobId=j.id;$id('ma-err').textContent='';renderAllocModal();openModal('modal-alloc');
+}
+function renderAllocModal(){
+  const j=db.jobs.find(x=>x.id===allocJobId);if(!j)return;
+  $id('ma-title').textContent='Allocate stock: '+j.name;
+  const used=j.parts_used||[];
+  let h='';
+  neededByPn(j.lines).forEach((need,pn)=>{
+    const p=db.parts.find(x=>x.sns_pn===pn);
+    const got=used.filter(u=>u.sns_pn===pn).reduce((a,u)=>a+u.qty,0);
+    const left=Math.max(0,need-got);
+    const bulk=p&&p.serialised===false;
+    const avail=stockUnits.filter(u=>u.sns_pn===pn&&u.status==='in_stock').sort(fifo);
+    h+=`<div style="border:1px solid var(--b);border-radius:6px;padding:8px;margin-bottom:8px" data-pn="${e(pn)}" data-left="${left}">
+      <div style="font-weight:600;font-size:12px"><span class="badge bb">${e(pn)}</span> ${e(p?p.description:'')}
+        <span class="cm" style="font-weight:400"> · needed ${need}, allocated ${got}${left?', '+left+' to go':' ✓'}</span></div>`;
+    used.filter(u=>u.sns_pn===pn).forEach(u=>{
+      h+=`<div style="font-size:11px;margin-top:4px">✓ ${u.serial?'SN '+e(u.serial):u.qty+' × bulk'} · ${e(u.supplier||'no supplier')}${u.invoice_no?' · inv '+e(u.invoice_no):''}
+        ${u.from_stock&&u.unit_id?`<button class="bxs btn ma-return" data-uid="${u.unit_id}" style="margin-left:6px">Return to stock</button>`:'<span class="cm"> (from invoice)</span>'}</div>`;
+    });
+    if(left>0){
+      if(!avail.length)h+='<div class="cm" style="font-size:11px;margin-top:4px">None in stock.</div>';
+      else if(bulk)h+=`<div style="font-size:11px;margin-top:4px">Allocate <input type="number" class="ma-bulk" min="0" max="${Math.min(left,avail.reduce((a,u)=>a+u.qty,0))}" value="${Math.min(left,avail.reduce((a,u)=>a+u.qty,0))}" style="width:54px"> of ${avail.reduce((a,u)=>a+u.qty,0)} in stock</div>`;
+      else h+='<div style="font-size:11px;margin-top:4px">'+avail.map(u=>`<label style="display:block"><input type="checkbox" class="ma-unit" value="${u.id}"> SN ${e(u.serial||'(no serial)')} · ${e(u.supplier||'')}${u.invoice_no?' · inv '+e(u.invoice_no):''}${u.cost_ex_gst!=null&&u.cost_ex_gst!==''?' · $'+Number(u.cost_ex_gst).toFixed(2):''}</label>`).join('')+'</div>';
+    }
+    h+='</div>';
+  });
+  $id('ma-body').innerHTML=h||'<div class="empty">This job has no part lines.</div>';
+}
+async function commitAlloc(){
+  const err=m=>{$id('ma-err').textContent=m;};err('');
+  const j=db.jobs.find(x=>x.id===allocJobId);if(!j)return;
+  const snapshot=JSON.stringify(stockUnits),used=[],changed=[];
+  try{
+    for(const box of $id('ma-body').querySelectorAll('[data-pn]')){
+      const pn=box.dataset.pn,left=parseInt(box.dataset.left)||0;
+      const picks=[...box.querySelectorAll('.ma-unit:checked')].map(c=>parseInt(c.value));
+      const bq=box.querySelector('.ma-bulk');
+      if(picks.length){
+        if(picks.length>left){stockUnits=JSON.parse(snapshot);return err(pn+': only '+left+' more needed, you ticked '+picks.length+'.');}
+        const r=takeFromUnits(pn,picks.reduce((a,id)=>a+stockUnits.find(u=>u.id===id).qty,0),j.id,picks);
+        changed.push(...r.changed);used.push(...r.used);
+      }else if(bq&&parseInt(bq.value)>0){
+        const q=parseInt(bq.value);
+        if(q>left){stockUnits=JSON.parse(snapshot);return err(pn+': only '+left+' more needed.');}
+        const r=takeFromUnits(pn,q,j.id);changed.push(...r.changed);used.push(...r.used);
+      }
+    }
+    if(!used.length)return err('Nothing selected.');
+    await saveUnits([...new Map(changed.map(u=>[u.id,u])).values()]);
+  }catch(ex){stockUnits=JSON.parse(snapshot);return err('Save failed: '+(ex.message||ex));}
+  j.parts_used=[...(j.parts_used||[]),...used];
+  new Set(used.map(u=>u.sns_pn)).forEach(recalcInventory);
+  dbSave();if(cloudReady){clearTimeout(syncTimer);pushCloud();}
+  renderStock();renderAllocModal();
+}
+async function returnAllocated(unitId){
+  const j=db.jobs.find(x=>x.id===allocJobId),u=stockUnits.find(x=>x.id===unitId);
+  if(!j||!u||!confirm('Return '+(u.serial?'serial '+u.serial:u.qty+' unit(s)')+' of '+u.sns_pn+' to stock?'))return;
+  u.status='in_stock';u.job_id=null;
+  try{await saveUnits([u]);}catch(ex){u.status='allocated';u.job_id=j.id;$id('ma-err').textContent='Save failed: '+(ex.message||ex);return;}
+  j.parts_used=(j.parts_used||[]).filter(x=>x.unit_id!==unitId);
+  recalcInventory(u.sns_pn);dbSave();if(cloudReady){clearTimeout(syncTimer);pushCloud();}
+  renderStock();renderAllocModal();
 }
 
 async function init(){
@@ -1643,7 +1800,7 @@ function renderSum(t,s){
 
 function clearJob(){if(!cur.lines.length)return;if(!confirm('Clear all line items?'))return;cur.lines=[];cur.stockAllocated={};cur.supplierOverrides={};curSave();renderJobTable();}
 
-function persistJob(){
+async function persistJob(){
   const nm=str('job-name');if(!nm){alert('Enter a Job Name first.');$id('job-name').focus();return;}
   if(!cur.lines.length){alert('Add at least one item first.');return;}
   const s=gs();let tot={hw:0,q:0,d:0,lab:0};
@@ -1659,12 +1816,21 @@ function persistJob(){
   const existing=db.jobs.findIndex(x=>x.name===nm);
   const alreadyDeducted=existing>=0&&db.jobs[existing].stockDeducted===true;
   const shouldDeduct=status==='Accepted'&&!alreadyDeducted;
-  const stockAllocatedFinal=shouldDeduct?stockAllocated:(existing>=0?db.jobs[existing].stockAllocated||{}:{});
-  const payload={name:nm,client:str('job-client'),date:$id('job-date').value,status,notes:$id('job-notes').value.trim(),settings:s,lines:JSON.parse(JSON.stringify(cur.lines)),totals:{...tot,hw:hwFinal,tq,gst:tq*.1,grand:tq*1.1},savedAt:new Date().toISOString(),stockDeducted:alreadyDeducted||shouldDeduct,stockAllocated:stockAllocatedFinal,supplierOverrides:cur.supplierOverrides||{}};
+  const jobId=existing>=0?db.jobs[existing].id:Date.now();
   // Deduct stock for newly-accepted jobs (once only)
   const deductedParts=[];
   const stockAllocated={};
-  if(shouldDeduct){
+  let newUsed=[],needSerials=0;
+  if(shouldDeduct&&stockReady){
+    // Per-unit stock: bulk parts are allocated now (FIFO). Serialised parts are
+    // allocated with their serial numbers from the Allocate Stock window.
+    try{
+      const r=await allocateBulkForJob(jobId,cur.lines);
+      newUsed=r.used;needSerials=r.needSerials;
+      r.used.forEach(u=>{stockAllocated[u.sns_pn]=(stockAllocated[u.sns_pn]||0)+u.qty;});
+      Object.keys(stockAllocated).forEach(sns=>{const p=db.parts.find(x=>x.sns_pn===sns);deductedParts.push({sns,deduct:stockAllocated[sns],remaining:p?p.inventory||0:0});});
+    }catch(ex){alert('Stock allocation failed, job not saved: '+(ex.message||ex));return;}
+  }else if(shouldDeduct){
     const deductMap=new Map();
     let secActive=true;
     cur.lines.forEach(l=>{
@@ -1683,10 +1849,13 @@ function persistJob(){
       }
     });
   }
+  const stockAllocatedFinal=shouldDeduct?stockAllocated:(existing>=0?db.jobs[existing].stockAllocated||{}:{});
+  const prevUsed=existing>=0?(db.jobs[existing].parts_used||[]):[];
+  const payload={name:nm,client:str('job-client'),date:$id('job-date').value,status,notes:$id('job-notes').value.trim(),settings:s,lines:JSON.parse(JSON.stringify(cur.lines)),totals:{...tot,hw:hwFinal,tq,gst:tq*.1,grand:tq*1.1},savedAt:new Date().toISOString(),stockDeducted:alreadyDeducted||shouldDeduct,stockAllocated:stockAllocatedFinal,supplierOverrides:cur.supplierOverrides||{},parts_used:[...prevUsed,...newUsed]};
   if(existing>=0){
     db.jobs[existing]={...db.jobs[existing],...payload};
   } else {
-    db.jobs.unshift({id:Date.now(),...payload});
+    db.jobs.unshift({id:jobId,...payload});
   }
   dbSave();
   if(deductedParts.length)renderParts();
@@ -1698,6 +1867,7 @@ function persistJob(){
     msg+='\n\n📦 Stock automatically updated for '+deductedParts.length+' part'+(deductedParts.length!==1?'s':'')+' (job marked Accepted):\n';
     msg+=deductedParts.map(d=>'  • '+d.sns+': −'+d.deduct+' → '+d.remaining+' remaining').join('\n');
   }
+  if(needSerials)msg+='\n\n🏷 '+needSerials+' serialised item'+(needSerials!==1?'s':'')+' still need serial numbers: use 📦 Allocate Stock.';
   msg+='\n\nRemember to Export and upload to your shared OneDrive folder.';
   alert(msg);
 }
@@ -2388,6 +2558,7 @@ function wireTemplates(){
 function delJob(id){
   const j=db.jobs.find(x=>x.id===id);if(!confirm('Delete job "'+e(j?.name)+'"?'))return;
   db.jobs=db.jobs.filter(x=>x.id!==id);dbSave();cloudDel('jobs',id);updateHdr();renderSaved();renderReport();
+  returnJobUnits(id);
 }
 
 $id('btn-print').addEventListener('click',()=>window.print&&window.print());
