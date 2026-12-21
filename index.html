@@ -180,6 +180,7 @@ a.el{color:var(--p);text-decoration:none;font-size:14px}
   <button class="nav-btn active" data-tab="parts">📦 Parts DB</button>
   <button class="nav-btn" data-tab="job">📋 Job Builder</button>
   <button class="nav-btn" data-tab="shopping">🛒 Shopping List</button>
+  <button class="nav-btn" data-tab="stock">🏷 Stock</button>
   <button class="nav-btn" data-tab="saved">🗂 Saved Jobs</button>
   <button class="nav-btn" data-tab="report">📊 Margin Report</button>
   <button class="nav-btn" data-tab="templates">📁 Templates</button>
@@ -354,6 +355,29 @@ a.el{color:var(--p);text-decoration:none;font-size:14px}
 </div>
 </main></div>
 
+<!-- STOCK -->
+<div id="panel-stock" class="panel"><main>
+<div class="card">
+  <div id="stock-banner" class="sync-banner" style="display:none"><span>⚠️</span><span id="stock-banner-msg"></span></div>
+  <div style="display:flex;gap:7px;margin-bottom:10px;flex-wrap:wrap;align-items:center">
+    <input type="text" id="stock-q" placeholder="🔍 Search part number, description or serial…" style="flex:1;min-width:180px">
+    <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="stock-all"> Show 0-stock parts</label>
+    <button class="btn bp" id="btn-stock-add">+ Add Stock</button>
+    <button class="btn bo" id="btn-stock-csv">⬇️ Download CSV</button>
+  </div>
+  <div id="stock-totals" class="cm" style="font-size:12px;margin-bottom:8px"></div>
+  <div class="tw">
+    <table>
+      <thead><tr>
+        <th>Part No.</th><th>Description</th><th class="nr">In Stock</th>
+        <th>Serials</th><th>Supplier</th><th>Last Received</th><th class="nr">Value (cost)</th>
+      </tr></thead>
+      <tbody id="stock-body"></tbody>
+    </table>
+  </div>
+</div>
+</main></div>
+
 <!-- SAVED JOBS -->
 <div id="panel-saved" class="panel"><main>
 <div class="card">
@@ -429,6 +453,30 @@ a.el{color:var(--p);text-decoration:none;font-size:14px}
     <div style="display:flex;gap:7px;justify-content:flex-end">
       <button class="btn bo" data-close="modal-part">Cancel</button>
       <button class="btn bp" id="btn-save-part">✓ Save Part</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: Add Stock -->
+<div class="modal-bg" id="modal-stock">
+  <div class="modal">
+    <div class="mhd"><span>Add Stock</span><button class="mclose" data-close="modal-stock">&times;</button></div>
+    <div class="frow">
+      <div class="fg" style="flex:1"><label>SNS Part Number *</label><input type="text" id="ms-pn" list="ms-pn-list" style="width:100%" autocomplete="off"><datalist id="ms-pn-list"></datalist></div>
+    </div>
+    <div id="ms-desc" class="cm" style="font-size:11px;margin-bottom:8px"></div>
+    <div class="fg" style="margin-bottom:9px" id="ms-serials-wrap"><label>Serial numbers * (one per line)</label><textarea id="ms-serials" rows="4" style="width:100%"></textarea></div>
+    <div class="fg" style="margin-bottom:9px" id="ms-qty-wrap"><label>Quantity *</label><input type="number" id="ms-qty" min="1" step="1" value="1" style="width:100px"></div>
+    <div class="frow">
+      <div class="fg"><label>Supplier</label><input type="text" id="ms-sup" style="width:150px"></div>
+      <div class="fg"><label>Invoice No.</label><input type="text" id="ms-inv" style="width:130px"></div>
+      <div class="fg"><label>Invoice Date</label><input type="date" id="ms-invdate"></div>
+      <div class="fg"><label>Cost ex GST (each)</label><input type="number" id="ms-cost" min="0" step="0.01" style="width:110px"></div>
+    </div>
+    <div id="ms-err" style="color:#991b1b;font-size:12px;margin-bottom:8px"></div>
+    <div style="display:flex;gap:7px;justify-content:flex-end">
+      <button class="btn bo" data-close="modal-stock">Cancel</button>
+      <button class="btn bp" id="btn-stock-save">✓ Add to Stock</button>
     </div>
   </div>
 </div>
@@ -746,6 +794,185 @@ function syncStampLoad(){try{return localStorage.getItem('sns_sync4')||null;}cat
 // dbLoad replaced by async version above
 
 // ── INIT ──
+// ── STOCK (per-unit inventory) ──
+// Units live in the Supabase table `stock_units` (migration 001). It is loaded
+// separately from the main data so a missing table never breaks the app.
+let stockUnits=[],stockReady=false,stockOpen=new Set();
+
+async function loadStock(){
+  try{
+    const r=await supa.from('stock_units').select('id,sns_pn,serial,qty,status,job_id,data');
+    if(r.error)throw r.error;
+    stockUnits=(r.data||[]).map(u=>({...u.data,id:u.id,sns_pn:u.sns_pn,serial:u.serial,qty:u.qty,status:u.status,job_id:u.job_id}));
+    stockReady=true;
+    stockBanner('');
+  }catch(err){
+    stockReady=false;
+    console.warn('Stock load failed:',err);
+    stockBanner('Per-unit stock is not set up yet (stock_units table not found). Showing the old stock counts only. See docs/INVENTORY_BASELINE_RUNBOOK.md.');
+  }
+  renderStock();
+}
+function stockBanner(msg){
+  const b=$id('stock-banner');if(!b)return;
+  $id('stock-banner-msg').textContent=msg;b.style.display=msg?'flex':'none';
+  if(msg)b.classList.add('show');
+}
+function unitRow(u){
+  const{id,sns_pn,serial,qty,status,job_id,...data}=u;
+  return{id,sns_pn,serial:serial||null,qty,status,job_id:job_id||null,data};
+}
+function newUnitId(){return Date.now()*1000+Math.floor(Math.random()*1000);}
+function stockInHand(pn){return stockUnits.filter(u=>u.sns_pn===pn&&u.status==='in_stock').reduce((a,u)=>a+(u.qty||0),0);}
+// parts.inventory is the total of in-stock units for that part.
+function recalcInventory(pn){
+  const p=db.parts.find(x=>x.sns_pn===pn);
+  if(p){p.inventory=stockInHand(pn);dbSave();renderParts();}
+}
+
+function stockGroups(){
+  const q=($id('stock-q').value||'').trim().toLowerCase(),all=$id('stock-all').checked;
+  const by={};
+  stockUnits.filter(u=>u.status==='in_stock').forEach(u=>{(by[u.sns_pn]=by[u.sns_pn]||[]).push(u);});
+  const rows=[];
+  db.parts.forEach(p=>{
+    const units=by[p.sns_pn]||[];
+    const unitQty=units.reduce((a,u)=>a+(u.qty||0),0);
+    // Before the baseline, a part may only have the old manual count.
+    const legacy=units.length?0:(p.inventory||0);
+    const qty=unitQty+legacy;
+    if(!all&&qty<=0)return;
+    if(q){
+      const hay=(p.sns_pn+' '+(p.description||'')+' '+units.map(u=>u.serial||'').join(' ')).toLowerCase();
+      if(!hay.includes(q))return;
+    }
+    const cost=units.reduce((a,u)=>a+(Number(u.cost_ex_gst)||0)*(u.qty||0),0)+legacy*(p.buy_price||0);
+    const last=units.map(u=>u.received_date||'').sort().pop()||'';
+    const sups=[...new Set(units.map(u=>u.supplier).filter(Boolean))];
+    rows.push({p,units,qty,legacy,cost,last,sups});
+  });
+  return rows.sort((a,b)=>a.p.sns_pn.localeCompare(b.p.sns_pn));
+}
+
+function renderStock(){
+  const tb=$id('stock-body');if(!tb)return;
+  const rows=stockGroups();
+  const totUnits=rows.reduce((a,r)=>a+r.qty,0),totVal=rows.reduce((a,r)=>a+r.cost,0);
+  $id('stock-totals').textContent=rows.length+' parts · '+totUnits+' units · $'+totVal.toFixed(2)+' at cost';
+  if(!rows.length){tb.innerHTML='<tr><td colspan="7" class="empty">No stock to show.</td></tr>';return;}
+  tb.innerHTML=rows.map(r=>{
+    const open=stockOpen.has(r.p.sns_pn);
+    const serials=r.units.filter(u=>u.serial).length;
+    let h=`<tr class="stock-row" data-pn="${e(r.p.sns_pn)}" style="cursor:pointer">
+      <td><span class="badge bb">${e(r.p.sns_pn)}</span></td>
+      <td style="max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${e(r.p.description)}">${e(r.p.description)}</td>
+      <td class="nr fw">${r.qty}${r.legacy?' <span class="cm" title="Old manual count, no per-unit records yet">*</span>':''}</td>
+      <td>${serials?serials+' serial'+(serials>1?'s':'')+(open?' ▾':' ▸'):(r.units.length?(open?'▾':'▸'):'<span class="cm">—</span>')}</td>
+      <td>${e(r.sups.join(', '))}</td>
+      <td>${e(r.last)}</td>
+      <td class="nr">$${r.cost.toFixed(2)}</td></tr>`;
+    if(open&&r.units.length){
+      h+=`<tr><td colspan="7" style="background:#f8fafc"><table style="width:100%"><thead><tr>
+        <th>Serial</th><th class="nr">Qty</th><th>Supplier</th><th>Invoice</th><th>Invoice date</th><th class="nr">Cost</th><th>Source</th><th></th></tr></thead><tbody>`+
+        r.units.map(u=>`<tr><td>${u.serial?e(u.serial):'<span class="cm">bulk</span>'}</td>
+          <td class="nr">${u.serial?u.qty:`<input type="number" min="1" value="${u.qty}" class="su-qty" data-id="${u.id}" style="width:54px;text-align:right">`}</td>
+          <td>${e(u.supplier||'')}</td><td>${e(u.invoice_no||'')}</td><td>${e(u.invoice_date||'')}</td>
+          <td class="nr">${u.cost_ex_gst!=null&&u.cost_ex_gst!==''?'$'+Number(u.cost_ex_gst).toFixed(2):''}</td>
+          <td>${e(u.source||'')}</td>
+          <td><button class="bxs btn su-del" data-id="${u.id}" style="background:#fee2e2;color:#991b1b" title="Remove from stock">🗑</button></td></tr>`).join('')+
+        `</tbody></table></td></tr>`;
+    }
+    return h;
+  }).join('');
+}
+
+async function saveUnits(units){
+  const r=await supa.from('stock_units').upsert(units.map(unitRow),{onConflict:'id'});
+  if(r.error)throw r.error;
+}
+
+function openStockModal(){
+  if(!stockReady){alert('Per-unit stock is not set up yet. Run the stock_units migration first (see docs/INVENTORY_BASELINE_RUNBOOK.md).');return;}
+  $id('ms-pn-list').innerHTML=db.parts.map(p=>`<option value="${e(p.sns_pn)}">${e((p.description||'').slice(0,60))}</option>`).join('');
+  ['ms-pn','ms-serials','ms-sup','ms-inv','ms-invdate','ms-cost'].forEach(id=>$id(id).value='');
+  $id('ms-qty').value=1;$id('ms-err').textContent='';$id('ms-desc').textContent='';
+  stockModalMode();openModal('modal-stock');
+}
+function stockModalMode(){
+  const p=db.parts.find(x=>x.sns_pn===$id('ms-pn').value.trim());
+  const serialised=p?p.serialised!==false:true;
+  $id('ms-desc').textContent=p?(p.description||'')+(serialised?'':' (bulk: quantity only)'):($id('ms-pn').value?'Part number not found in Parts DB':'');
+  $id('ms-serials-wrap').style.display=serialised?'':'none';
+  $id('ms-qty-wrap').style.display=serialised?'none':'';
+}
+async function saveStockModal(){
+  const err=m=>{$id('ms-err').textContent=m;};
+  const pn=$id('ms-pn').value.trim(),p=db.parts.find(x=>x.sns_pn===pn);
+  if(!p)return err('Part number not found in the Parts DB. Add the part first.');
+  const serialised=p.serialised!==false;
+  const common={sns_pn:pn,status:'in_stock',job_id:null,supplier:$id('ms-sup').value.trim(),invoice_no:$id('ms-inv').value.trim(),
+    invoice_date:$id('ms-invdate').value,cost_ex_gst:$id('ms-cost').value===''?null:parseFloat($id('ms-cost').value),
+    received_date:new Date().toISOString().slice(0,10),source:'manual'};
+  let units=[];
+  if(serialised){
+    const serials=$id('ms-serials').value.split('\n').map(x=>x.trim()).filter(Boolean);
+    if(!serials.length)return err('Enter at least one serial number.');
+    const dupIn=serials.find((x,i)=>serials.indexOf(x)!==i);
+    if(dupIn)return err('Serial entered twice: '+dupIn);
+    const dupDb=serials.find(x=>stockUnits.some(u=>u.sns_pn===pn&&u.serial===x));
+    if(dupDb)return err('Serial already exists for this part: '+dupDb);
+    units=serials.map(sn=>({...common,id:newUnitId(),serial:sn,qty:1}));
+  }else{
+    const q=parseInt($id('ms-qty').value);
+    if(!(q>0))return err('Enter a quantity above 0.');
+    units=[{...common,id:newUnitId(),serial:null,qty:q}];
+  }
+  try{await saveUnits(units);}catch(ex){return err('Save failed: '+(ex.message||ex));}
+  stockUnits.push(...units);recalcInventory(pn);renderStock();closeModal('modal-stock');
+}
+async function removeUnit(id){
+  const u=stockUnits.find(x=>x.id===id);if(!u)return;
+  if(!confirm('Remove '+(u.serial?'serial '+u.serial:u.qty+' unit(s)')+' of '+u.sns_pn+' from stock?'))return;
+  const r=await supa.from('stock_units').delete().eq('id',id);
+  if(r.error){alert('Delete failed: '+r.error.message);return;}
+  stockUnits=stockUnits.filter(x=>x.id!==id);recalcInventory(u.sns_pn);renderStock();
+}
+async function setUnitQty(id,q){
+  const u=stockUnits.find(x=>x.id===id);if(!u||!(q>0)){renderStock();return;}
+  const old=u.qty;u.qty=q;
+  try{await saveUnits([u]);}catch(ex){u.qty=old;alert('Save failed: '+(ex.message||ex));renderStock();return;}
+  recalcInventory(u.sns_pn);renderStock();
+}
+function stockCsv(){
+  const L=[['Part No','Description','Serial','Qty','Supplier','Invoice No','Invoice Date','Cost ex GST','Received']];
+  stockUnits.filter(u=>u.status==='in_stock').forEach(u=>{
+    const p=db.parts.find(x=>x.sns_pn===u.sns_pn);
+    L.push([u.sns_pn,p?p.description:'',u.serial||'',u.qty,u.supplier||'',u.invoice_no||'',u.invoice_date||'',u.cost_ex_gst??'',u.received_date||'']);
+  });
+  const csv=L.map(r=>r.map(v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='SNS_Stock_'+new Date().toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+}
+function wireStock(){
+  $id('stock-q').addEventListener('input',renderStock);
+  $id('stock-all').addEventListener('change',renderStock);
+  $id('btn-stock-add').addEventListener('click',openStockModal);
+  $id('btn-stock-csv').addEventListener('click',stockCsv);
+  $id('btn-stock-save').addEventListener('click',saveStockModal);
+  $id('ms-pn').addEventListener('input',stockModalMode);
+  $id('stock-body').addEventListener('click',function(ev){
+    const del=ev.target.closest('.su-del');if(del){removeUnit(parseInt(del.dataset.id));return;}
+    if(ev.target.closest('.su-qty'))return;
+    const row=ev.target.closest('.stock-row');if(!row)return;
+    const pn=row.dataset.pn;stockOpen.has(pn)?stockOpen.delete(pn):stockOpen.add(pn);renderStock();
+  });
+  $id('stock-body').addEventListener('change',function(ev){
+    const i=ev.target.closest('.su-qty');if(i)setUnitQty(parseInt(i.dataset.id),parseInt(i.value));
+  });
+}
+
 async function init(){
   // Show loading overlay while cloud data loads
   const ld=document.createElement('div');
@@ -758,6 +985,7 @@ async function init(){
   $id('job-date').value=new Date().toISOString().slice(0,10);
   wireNav();wireModals();wireParts();wireJob();wireJobSettings();wireSync();wireTemplates();
   renderParts();renderJobTable();updateHdr();updateSyncBadge();
+  wireStock();loadStock();
 }
 
 function updateHdr(){
@@ -791,6 +1019,7 @@ function wireNav(){
     btn.classList.add('active');$id('panel-'+tab).classList.add('active');
     if(tab==='shopping'){renderShop();renderShopSuppliers();}
     if(tab==='saved')renderSaved();
+    if(tab==='stock')renderStock();
     if(tab==='report')renderReport();
     if(tab==='templates')renderTemplates();
   });
