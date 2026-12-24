@@ -37,4 +37,4 @@ Run `db/migrations/002_backup_status.sql` once in the Supabase SQL editor (read 
 Download a file from R2 (dashboard → bucket → file → Download). Each table is an array of rows exactly as stored in Supabase (`id`, `data`, ...). To restore a table, upsert those rows back (Supabase → Table editor → Import, or ask Claude to do it). Test a restore on a copy first; never replace live data blindly.
 
 ## Also
-The app's **Export JSON** now includes the stock serial numbers. Importing an export ignores the `stock_units` section (parts, jobs and templates only).
+The app's **Download backup** button (Parts DB page) saves parts, jobs, templates and stock serial numbers to a JSON file. The old Import JSON button was removed; restores are done from a backup file by Claude, not from the app.
