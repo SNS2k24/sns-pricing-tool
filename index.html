@@ -444,19 +444,14 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
     <button class="btn bw bsm" id="btn-export" style="font-size:11px">📤 Export JSON</button>
     <label class="btn bs bsm" style="cursor:pointer;font-size:11px">📥 Import JSON<input type="file" id="import-file" accept=".json" style="display:none"></label>
   </div>
-  <div class="tw" style="max-height:58vh;overflow-y:auto">
+  <div id="part-detail" style="display:none;margin:4px 0 12px"></div>
+  <div class="tw" style="max-height:34vh;overflow-y:auto">
     <table>
       <thead id="parts-thead"><tr>
         <th data-col="sns_pn">SNS Part #</th>
         <th data-col="description">Description</th>
-        <th data-col="rrp" class="nr">RRP</th>
-        <th data-col="trade_price" class="nr">Trade</th>
-        <th data-col="buy_price" class="nr">Buy Price</th>
         <th data-col="trade_supplier">Supplier</th>
-        <th data-col="total_time_min" class="nr">Install (min)</th>
-        <th class="nr">Inventory</th>
-        <th>Link</th>
-        <th>Actions</th>
+        <th data-col="buy_price" class="nr">Buy Price</th>
       </tr></thead>
       <tbody id="parts-body"></tbody>
     </table>
@@ -1677,7 +1672,7 @@ function exportPartsCSV(){
 
 // ── PARTS DB ──
 function wireParts(){
-  $id('parts-q').addEventListener('input',function(){flt=this.value;pg=1;renderParts();});
+  $id('parts-q').addEventListener('input',function(){flt=this.value;pg=1;selPartId=null;renderParts();});
   $id('parts-thead').addEventListener('click',function(ev){
     const th=ev.target.closest('th[data-col]');if(!th)return;
     const c=th.dataset.col;sk===c?sa=!sa:(sk=c,sa=true);renderParts();
@@ -1695,6 +1690,10 @@ function wireParts(){
   document.querySelectorAll('[data-close="modal-csv"]').forEach(el=>el.addEventListener('click',()=>closeModal('modal-csv')));
   $id('btn-save-part').addEventListener('click',savePartForm);
   $id('parts-body').addEventListener('click',function(ev){
+    const tr=ev.target.closest('tr[data-pid]');if(!tr)return;
+    selPartId=parseInt(tr.dataset.pid);renderParts();
+  });
+  $id('part-detail').addEventListener('click',function(ev){
     const btn=ev.target.closest('button[data-act]');if(!btn)return;
     const id=parseInt(btn.dataset.id),act=btn.dataset.act;
     if(act==='edit')openPartModal(id);
@@ -1714,35 +1713,48 @@ function getFlt(){
   return r;
 }
 
+let selPartId=null;
+function money(v){return v!=null?'$'+v.toFixed(2):'—';}
+function renderPartDetail(){
+  const box=$id('part-detail'),p=selPartId!=null?db.parts.find(x=>x.id===selPartId):null;
+  if(!p){box.style.display='none';box.innerHTML='';return;}
+  const f=(k,v)=>`<div><div class="cm" style="font-size:11px">${k}</div><div class="fw">${v}</div></div>`;
+  box.style.display='block';
+  box.innerHTML=`<div class="card" style="margin:0"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+    <span class="badge bb">${e(p.sns_pn)}</span><strong style="flex:1;min-width:160px">${e(p.description)}</strong>
+    <button class="btn bo bxs" data-act="edit" data-id="${p.id}">✎ Edit</button>
+    <button class="bxs btn" style="background:rgba(255,69,58,.15);color:#ff6961;border:1px solid rgba(255,69,58,.25)" data-act="del" data-id="${p.id}">🗑 Delete</button>
+    <button class="bxs btn" style="background:#d1fae5;color:#065f46" data-act="addjob" data-id="${p.id}">+Job</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px">
+    ${f('Supplier code',e(p.supplier_code||'—'))}${f('Supplier',e(p.trade_supplier||'—'))}
+    ${f('RRP',money(p.rrp))}${f('Trade',money(p.trade_price))}${f('Buy price',money(p.buy_price))}
+    ${f('Install (min)',p.total_time_min||0)}${f('Packaging / Prog / Install (min)',(p.packaging_min||0)+' / '+(p.programming_min||0)+' / '+(p.install_min||0))}
+    ${f('Inventory','<input type="number" value="'+(p.inventory||0)+'" min="0" step="1" style="width:64px" class="inv-inp" data-id="'+p.id+'">')}
+    ${f('Link',p.link?'<a href="'+e(p.link)+'" target="_blank" class="el">🌐 Open</a>':'—')}</div></div>`;
+  const inp=box.querySelector('.inv-inp');
+  inp.addEventListener('change',function(){p.inventory=Math.max(0,parseInt(this.value)||0);dbSave();});
+}
+
 function renderParts(){
+  const tb=$id('parts-body');
+  if(selPartId!=null&&!db.parts.some(x=>x.id===selPartId))selPartId=null;
+  if(!flt.trim()){
+    $id('parts-count').textContent=db.parts.length+' parts in database';
+    tb.innerHTML='<tr><td colspan="4" class="empty">Search by part number, description or supplier, or use + Add Part to create a new one.</td></tr>';
+    renderPG(0);renderPartDetail();return;
+  }
   const f=getFlt(),tot=f.length,pages=Math.ceil(tot/PS)||1;
   if(pg>pages)pg=pages;
   const sl=f.slice((pg-1)*PS,pg*PS);
-  $id('parts-count').textContent=tot+' of '+db.parts.length+' parts';
-  const tb=$id('parts-body');
-  if(!sl.length){tb.innerHTML='<tr><td colspan="10" class="empty">No parts found.</td></tr>';renderPG(0);return;}
-  tb.innerHTML=sl.map(p=>`<tr>
+  if(tot===1)selPartId=f[0].id;
+  $id('parts-count').textContent=tot+' match'+(tot===1?'':'es')+' of '+db.parts.length+' parts';
+  if(!sl.length){tb.innerHTML='<tr><td colspan="4" class="empty">No parts found.</td></tr>';renderPG(0);renderPartDetail();return;}
+  tb.innerHTML=sl.map(p=>`<tr data-pid="${p.id}" style="cursor:pointer${p.id===selPartId?';background:rgba(10,132,255,.15)':''}">
     <td><span class="badge bb">${e(p.sns_pn)}</span></td>
-    <td style="max-width:230px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${e(p.description)}">${e(p.description)}</td>
-    <td class="nr">${p.rrp!=null?'$'+p.rrp.toFixed(2):'<span class=cm>—</span>'}</td>
-    <td class="nr">${p.trade_price!=null?'$'+p.trade_price.toFixed(2):'<span class=cm>—</span>'}</td>
-    <td class="nr fw">${p.buy_price!=null?'$'+p.buy_price.toFixed(2):'<span class=cm>—</span>'}</td>
+    <td style="max-width:320px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${e(p.description)}">${e(p.description)}</td>
     <td>${e(p.trade_supplier||'')}</td>
-    <td class="nr">${p.total_time_min||0}</td>
-    <td class="nr"><input type="number" value="${p.inventory||0}" min="0" step="1" style="width:54px;text-align:right" class="inv-inp" data-id="${p.id}"></td>
-    <td>${p.link?'<a href="'+e(p.link)+'" target="_blank" class="el">🌐</a>':''}</td>
-    <td style="white-space:nowrap">
-      <button class="btn bo bxs" data-act="edit" data-id="${p.id}">✎</button>
-      <button class="bxs btn" style="background:rgba(255,69,58,.15);color:#ff6961;border:1px solid rgba(255,69,58,.25)" data-act="del" data-id="${p.id}">🗑</button>
-      <button class="bxs btn" style="background:#d1fae5;color:#065f46" data-act="addjob" data-id="${p.id}">+Job</button>
-    </td></tr>`).join('');
-  renderPG(pages);
-  $id('parts-body').querySelectorAll('.inv-inp').forEach(inp=>{
-    inp.addEventListener('change',function(){
-      const id=parseInt(this.dataset.id),p=db.parts.find(x=>x.id===id);
-      if(p){p.inventory=Math.max(0,parseInt(this.value)||0);dbSave();}
-    });
-  });
+    <td class="nr fw">${money(p.buy_price)}</td></tr>`).join('');
+  renderPG(pages);renderPartDetail();
 }
 
 function renderPG(pages){
@@ -1779,7 +1791,7 @@ function savePartForm(){
     packaging_min:pkg,programming_min:prg,install_min:ins,
     total_time_min:tm,total_install_cost:Math.round(tm/60*LR*100)/100,inventory:Math.max(0,parseInt($id('mp-inv').value)||0),link:$id('mp-link').value.trim()};
   if(editId){const i=db.parts.findIndex(x=>x.id===editId);if(i>=0)db.parts[i]={...db.parts[i],...part};}
-  else{part.id=Date.now();db.parts.push(part);}
+  else{part.id=Date.now();db.parts.push(part);flt=part.sns_pn;pg=1;selPartId=part.id;$id('parts-q').value=flt;}
   dbSave();renderParts();updateHdr();closeModal('modal-part');
 }
 
