@@ -1064,6 +1064,20 @@ async function loadStock(){
   }
   renderStock();
 }
+// Nightly backup worker writes a row to `backup_status`; warn if it stopped or failed.
+// Silent when the table/row doesn't exist yet (backup not set up).
+async function checkBackupHealth(){
+  try{
+    const r=await supa.from('backup_status').select('data,updated_at').eq('id','backup').maybeSingle();
+    if(r.error||!r.data)return;
+    const d=r.data.data||{},ageH=(Date.now()-new Date(r.data.updated_at).getTime())/36e5,msgs=[];
+    if(ageH>48)msgs.push('no backup has run for '+Math.floor(ageH/24)+' days');
+    if(d.r2&&d.r2.ok===false)msgs.push('the last Cloudflare backup failed');
+    if(d.onedrive&&d.onedrive.enabled&&d.onedrive.ok===false)msgs.push('the last OneDrive copy failed');
+    if(d.secretExpires){const days=(new Date(d.secretExpires)-Date.now())/864e5;if(days<30)msgs.push('the Microsoft backup secret '+(days<0?'has expired':'expires '+d.secretExpires));}
+    if(msgs.length){showBanner('⚠️ Backup problem: '+msgs.join('; ')+'. See docs/BACKUP.md.','#fecaca');}
+  }catch(e){console.warn('Backup status check failed',e);}
+}
 function stockBanner(msg){
   const b=$id('stock-banner');if(!b)return;
   $id('stock-banner-msg').textContent=msg;b.style.display=msg?'flex':'none';
@@ -1379,7 +1393,7 @@ async function init(){
   $id('job-date').value=new Date().toISOString().slice(0,10);
   wireNav();wireModals();wireParts();wireJob();wireJobSettings();wireSync();wireTemplates();
   renderParts();renderJobTable();updateHdr();updateSyncBadge();
-  wireStock();loadStock();
+  wireStock();loadStock();checkBackupHealth();
 }
 
 function updateHdr(){
