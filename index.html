@@ -1715,11 +1715,16 @@ function getFlt(){
 }
 
 function renderParts(){
+  const tb=$id('parts-body');
+  if(!flt.trim()){
+    $id('parts-count').textContent=db.parts.length+' parts in database';
+    tb.innerHTML='<tr><td colspan="10" class="empty">Search by part number, description or supplier to see details, or use + Add Part to create a new one.</td></tr>';
+    renderPG(0);return;
+  }
   const f=getFlt(),tot=f.length,pages=Math.ceil(tot/PS)||1;
   if(pg>pages)pg=pages;
   const sl=f.slice((pg-1)*PS,pg*PS);
-  $id('parts-count').textContent=tot+' of '+db.parts.length+' parts';
-  const tb=$id('parts-body');
+  $id('parts-count').textContent=tot+' match'+(tot===1?'':'es')+' of '+db.parts.length+' parts';
   if(!sl.length){tb.innerHTML='<tr><td colspan="10" class="empty">No parts found.</td></tr>';renderPG(0);return;}
   tb.innerHTML=sl.map(p=>`<tr>
     <td><span class="badge bb">${e(p.sns_pn)}</span></td>
