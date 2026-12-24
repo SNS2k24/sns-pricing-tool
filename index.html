@@ -65,6 +65,8 @@ header h1{font-size:15px;font-weight:600;letter-spacing:-.015em;white-space:nowr
   padding:3.5px 10px;border-radius:999px;white-space:nowrap;
   font-variant-numeric:tabular-nums;
 }
+.hbtn{cursor:pointer;font-family:inherit}
+.hbtn:hover{background:rgba(255,255,255,.14);color:#fff}
 .hbadge.green{background:rgba(48,209,88,.14);border-color:rgba(48,209,88,.28);color:#32d75b}
 .hbadge.amber{background:rgba(255,159,10,.15);border-color:rgba(255,159,10,.30);color:#ffd60a}
 .hbadge.red{background:rgba(255,69,58,.16);border-color:rgba(255,69,58,.30);color:#ff6961}
@@ -410,6 +412,7 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
     <span class="hbadge" id="hdr-parts">— Parts</span>
     <span class="hbadge" id="hdr-jobs">— Jobs</span>
     <span class="hbadge" id="hdr-sync">⏱ Never synced</span>
+    <button class="hbadge hbtn" id="btn-export" title="Download a full backup file (parts, jobs, templates, suppliers, stock)">💾 Download backup</button>
 
   </div>
 </header>
@@ -438,10 +441,6 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
     <label class="btn bo" style="cursor:pointer" title="Import parts from a CSV file">📂 CSV Import<input type="file" id="csv-file" accept=".csv,.txt" style="display:none"></label>
     <button class="btn bo" id="btn-export-csv" title="Download all parts as CSV">⬇️ Download CSV</button>
     <span id="parts-count" class="cm" style="font-size:11px"></span>
-  </div>
-  <div style="display:flex;gap:6px;align-items:center;padding-top:6px;border-top:1px solid var(--b);margin-top:4px">
-    <span style="font-size:11px;color:var(--g);margin-right:2px">💾 Backup:</span>
-    <button class="btn bw bsm" id="btn-export" style="font-size:11px">💾 Download backup</button>
   </div>
   <div id="part-detail" style="display:none;margin:4px 0 12px"></div>
   <div class="tw" style="max-height:34vh;overflow-y:auto">
@@ -1418,14 +1417,14 @@ function wireSync(){
 }
 
 function exportDB(){
-  const payload={_meta:{exportedAt:new Date().toISOString(),partsCount:db.parts.length,jobsCount:db.jobs.length,templatesCount:(db.templates||[]).length,stockUnitsCount:stockReady?stockUnits.length:null},parts:db.parts,jobs:db.jobs,templates:db.templates||[],stock_units:stockReady?stockUnits:[]};
+  const payload={_meta:{exportedAt:new Date().toISOString(),partsCount:db.parts.length,jobsCount:db.jobs.length,templatesCount:(db.templates||[]).length,suppliersCount:(typeof suppliersDB!=='undefined'?suppliersDB.length:0),stockUnitsCount:stockReady?stockUnits.length:null},parts:db.parts,jobs:db.jobs,templates:db.templates||[],suppliers:(typeof suppliersDB!=='undefined'?suppliersDB:[]),stock_units:stockReady?stockUnits:[]};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
   a.href=url;a.download='SNS_PricingDB_'+new Date().toISOString().slice(0,10)+'.json';
   document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
   syncStampSave(new Date().toISOString());updateSyncBadge();
-  showBanner('✅ Exported — save this file to your shared OneDrive folder.','#dcfce7');
+  const eb=$id('btn-export');if(eb){eb.textContent='✅ Saved — keep it somewhere private';setTimeout(()=>{eb.textContent='💾 Download backup';},4000);}
 }
 
 function showBanner(msg,bg){
