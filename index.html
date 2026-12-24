@@ -183,6 +183,14 @@ td{padding:8.5px 10px;vertical-align:middle;color:#e5e5ea}
   font-size:11px;font-weight:600;border:1px solid transparent;
 }
 .bb{background:rgba(14,181,241,.14);color:#64d2ff;border-color:rgba(14,181,241,.25)}
+/* Job Builder line items: compact so the table fits, inputs wide enough for their numbers */
+table:has(#job-body) thead th{white-space:normal;line-height:1.15;padding:8px 5px;vertical-align:bottom}
+table:has(#job-body) td{padding:6px 5px}
+#job-body td:nth-child(2){max-width:130px!important}
+#job-body input[type=number]{padding:5px 4px;border-radius:8px;font-size:12px}
+#job-body input[data-field=bp],#job-body input[data-field=ic]{width:78px!important}
+#job-body input[data-field=qty]{width:50px!important}
+#job-body input[data-field=mp]{width:62px!important}
 /* Posh Sculpted KPI Summary Tiles */
 .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(136px,1fr));gap:10px;margin-top:16px}
 .si{
