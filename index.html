@@ -301,13 +301,13 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
 .part-off td button{pointer-events:auto}
 /* Print overrides — clean white paper output for Shopping List */
 @media print{
-  .top-chrome,header,nav,#panel-parts,#panel-job,#panel-saved,#panel-templates,#panel-report,#panel-stock,
-  footer,#panel-shopping .stk-inp,
-  #panel-shopping th:nth-child(1),#panel-shopping td:nth-child(1),
-  #panel-shopping th:nth-child(3),#panel-shopping td:nth-child(3),
-  #panel-shopping th:nth-child(4),#panel-shopping td:nth-child(4),
-  #panel-shopping th:nth-child(6),#panel-shopping td:nth-child(6){display:none!important}
-  #panel-shopping{display:block!important}
+  .top-chrome,header,nav,#panel-parts,#panel-saved,#panel-templates,#panel-report,#panel-stock,
+  #panel-job>main>.card:not(#shop-card),#shop-card .btn,#shop-sel-bar,
+  footer,#shop-card .stk-inp,
+  #shop-card th:nth-child(1),#shop-card td:nth-child(1),
+  #shop-card th:nth-child(3),#shop-card td:nth-child(3),
+  #shop-card th:nth-child(4),#shop-card td:nth-child(4),
+  #shop-card th:nth-child(6),#shop-card td:nth-child(6){display:none!important}
   body{background:#fff!important;color:#111!important}
   .card{background:#fff!important;border:none!important;box-shadow:none!important;padding:0!important}
   .tw{overflow:visible;border:none!important;background:#fff!important}
@@ -415,19 +415,18 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
 </header>
 <div class="nav-wrap">
 <nav id="main-nav">
-  <button class="nav-btn active" data-tab="parts"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>Parts DB</button>
-  <button class="nav-btn" data-tab="job"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>Job Builder</button>
-  <button class="nav-btn" data-tab="shopping"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></svg>Shopping List</button>
-  <button class="nav-btn" data-tab="stock"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Stock</button>
+  <button class="nav-btn active" data-tab="job"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>Job Builder</button>
   <button class="nav-btn" data-tab="saved"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>Saved Jobs</button>
   <button class="nav-btn" data-tab="report"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>Margin Report</button>
+  <button class="nav-btn" data-tab="parts"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>Parts DB</button>
+  <button class="nav-btn" data-tab="stock"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>Stock</button>
   <button class="nav-btn" data-tab="templates"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>Templates</button>
 </nav>
 </div>
 </div>
 
 <!-- PARTS DB -->
-<div id="panel-parts" class="panel active"><main>
+<div id="panel-parts" class="panel"><main>
 <div id="sync-banner" class="sync-banner">
   <span>⚠️</span><span id="sync-banner-msg"></span>
   <button class="btn bo bsm" style="margin-left:auto" id="btn-dismiss-banner">Dismiss</button>
@@ -467,9 +466,16 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
 </main></div>
 
 <!-- JOB BUILDER -->
-<div id="panel-job" class="panel"><main>
+<div id="panel-job" class="panel active"><main>
 <div class="card">
-  <div class="ctitle">Job Details</div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:9px">
+    <div class="ctitle" style="margin:0">Job Details</div>
+    <div style="display:flex;gap:6px;align-items:center;flex:1;justify-content:flex-end;min-width:260px">
+      <label for="job-picker" style="font-size:11.5px;font-weight:500;color:var(--ts);white-space:nowrap">Open saved job</label>
+      <select id="job-picker" style="flex:1;max-width:420px;min-width:0"><option value="">— New job —</option></select>
+      <button class="btn bo bsm" id="btn-new-job" title="Start a blank job">＋ New</button>
+    </div>
+  </div>
   <div class="grid2">
     <div class="fg"><label>Job Name *</label><input type="text" id="job-name" placeholder="e.g. Smith Residence CCTV" style="width:100%"></div>
     <div class="fg"><label>Client</label><input type="text" id="job-client" style="width:100%"></div>
@@ -518,7 +524,7 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
     <label style="font-size:11px;font-weight:600;color:var(--ts);white-space:nowrap">Add to section:</label>
     <select id="section-select" style="flex:1;padding:5px 8px;border:1.5px solid var(--b);border-radius:6px;font-size:12px">
       <option value="">— End of job —</option>
-    </select
+    </select>
   </div>
   <div class="ibar" id="part-info"></div>
 </div>
@@ -560,13 +566,9 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
     <div class="si"><div class="sl">Labour Hrs</div><div class="sv" id="s-hrs">0.0 hrs</div></div>
   </div>
 </div>
-</main></div>
-
-<!-- SHOPPING LIST -->
-<div id="panel-shopping" class="panel"><main>
-<div class="card">
+<div class="card" id="shop-card">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;flex-wrap:wrap;gap:6px">
-    <div class="ctitle" style="margin:0">Shopping List</div>
+    <div class="ctitle" style="margin:0">Shopping List <span style="font-weight:400;font-size:11px;color:var(--g)">— built from this job, saved with it</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn bo bsm" onclick="openSmtpModal()">⚙️ SMTP</button>
       <button class="btn bo bsm" id="btn-print">🖨 Print</button>
@@ -1414,7 +1416,7 @@ function wireNav(){
     document.querySelectorAll('.nav-btn').forEach(b=>b.classList.remove('active'));
     document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
     btn.classList.add('active');$id('panel-'+tab).classList.add('active');
-    if(tab==='shopping'){renderShop();renderShopSuppliers();}
+    if(tab==='job'){renderPicker();}
     if(tab==='saved')renderSaved();
     if(tab==='stock')renderStock();
     if(tab==='report')renderReport();
@@ -1806,6 +1808,8 @@ function wireJob(){
   $id('btn-add-section').addEventListener('click',addSection);
   $id('btn-clear-job').addEventListener('click',clearJob);
   $id('btn-save-job').addEventListener('click',persistJob);
+  $id('job-picker').addEventListener('change',function(){if(this.value)loadJob(parseInt(this.value));else newJob();});
+  $id('btn-new-job').addEventListener('click',()=>newJob());
   $id('job-body').addEventListener('click',ev=>{
     const btn=ev.target.closest('button[data-act]');
     if(!btn)return;
@@ -1954,7 +1958,8 @@ function remIC(id){const l=cur.lines.find(x=>x.id===id);if(l){l.ico=null;curSave
 function updMP(id,v){const l=cur.lines.find(x=>x.id===id);if(l){const n=parseFloat(v);l.mpo=(v===''||isNaN(n))?null:Math.round(n/100*10000)/10000;curSave();renderJobTable();}}
 function remMP(id){const l=cur.lines.find(x=>x.id===id);if(l){l.mpo=null;curSave();renderJobTable();}}
 
-function renderJobTable(){
+function renderJobTable(){_renderJobTable();renderShop();renderShopSuppliers();}
+function _renderJobTable(){
   const s=gs(),tb=$id('job-body');
   const partLines=cur.lines.filter(l=>l.type!=='section');
   if(!partLines.length&&!cur.lines.length){tb.innerHTML='<tr><td colspan="13" class="empty">No items yet.</td></tr>';renderSum({hw:0,q:0,d:0,lab:0},s);updateSectionSelector();return;}
@@ -2038,7 +2043,29 @@ function renderSum(t,s){
   }
 }
 
-function clearJob(){if(!cur.lines.length)return;if(!confirm('Clear all line items?'))return;cur.lines=[];cur.stockAllocated={};cur.supplierOverrides={};curSave();renderJobTable();}
+function clearJob(){if(!cur.lines.length)return;if(!confirm('Clear all line items?'))return;cur.lines=[];cur.stockAllocated={};cur.supplierOverrides={};cur.shopNotes={};cur.shopStock={};cur.shopChecked=[];curSave();renderJobTable();}
+
+// ── Open saved job / new job ──
+function jobSig(st){return JSON.stringify([st.lines,st.name||'',st.client||'',st.date||'',st.status||'Quote',st.notes||'',st.settings]);}
+function jobIsDirty(){
+  const now={lines:cur.lines,name:str('job-name'),client:str('job-client'),date:$id('job-date').value,status:$id('job-status').value,notes:$id('job-notes').value.trim(),settings:gs()};
+  const saved=cur.loadedId!=null?db.jobs.find(x=>x.id===cur.loadedId):null;
+  if(!saved)return cur.lines.length>0||!!now.name;
+  return jobSig(now)!==jobSig(saved);
+}
+function renderPicker(){
+  const sel=$id('job-picker');if(!sel)return;
+  sel.innerHTML='<option value="">— New job —</option>'+db.jobs.map(j=>'<option value="'+j.id+'">'+e(j.name)+(j.client?' — '+e(j.client):'')+' ($'+((j.totals&&j.totals.grand)||0).toFixed(0)+')</option>').join('');
+  sel.value=(cur.loadedId!=null&&db.jobs.some(x=>x.id===cur.loadedId))?String(cur.loadedId):'';
+}
+function newJob(force){
+  if(!force&&jobIsDirty()&&!confirm('You have unsaved changes. Start a new job and discard them?')){renderPicker();return;}
+  cur.lines=[];cur.stockAllocated={};cur.supplierOverrides={};cur.shopNotes={};cur.shopStock={};cur.shopChecked=[];cur.loadedId=null;
+  ['job-name','job-client','job-notes','job-actual','job-hwa'].forEach(i=>$id(i).value='');
+  $id('job-date').value='';$id('job-status').value='Quote';
+  $id('job-markup').value=15;$id('job-risk').value=4;$id('job-instdisc').value=0;$id('job-travel').value=0;$id('job-misc').value=0;$id('job-contractor').value=0;$id('job-rate').value=150;
+  curSave();renderJobTable();renderPicker();
+}
 
 async function persistJob(){
   const nm=str('job-name');if(!nm){alert('Enter a Job Name first.');$id('job-name').focus();return;}
@@ -2091,17 +2118,18 @@ async function persistJob(){
   }
   const stockAllocatedFinal=shouldDeduct?stockAllocated:(existing>=0?db.jobs[existing].stockAllocated||{}:{});
   const prevUsed=existing>=0?(db.jobs[existing].parts_used||[]):[];
-  const payload={name:nm,client:str('job-client'),date:$id('job-date').value,status,notes:$id('job-notes').value.trim(),settings:s,lines:JSON.parse(JSON.stringify(cur.lines)),totals:{...tot,hw:hwFinal,tq,gst:tq*.1,grand:tq*1.1},savedAt:new Date().toISOString(),stockDeducted:alreadyDeducted||shouldDeduct,stockAllocated:stockAllocatedFinal,supplierOverrides:cur.supplierOverrides||{},parts_used:[...prevUsed,...newUsed]};
+  const payload={name:nm,client:str('job-client'),date:$id('job-date').value,status,notes:$id('job-notes').value.trim(),settings:s,lines:JSON.parse(JSON.stringify(cur.lines)),totals:{...tot,hw:hwFinal,tq,gst:tq*.1,grand:tq*1.1},savedAt:new Date().toISOString(),stockDeducted:alreadyDeducted||shouldDeduct,stockAllocated:stockAllocatedFinal,supplierOverrides:cur.supplierOverrides||{},shopNotes:cur.shopNotes||{},shopStock:cur.shopStock||{},shopChecked:cur.shopChecked||[],parts_used:[...prevUsed,...newUsed]};
   if(existing>=0){
     db.jobs[existing]={...db.jobs[existing],...payload};
   } else {
     db.jobs.unshift({id:jobId,...payload});
   }
+  cur.loadedId=jobId;curSave();
   dbSave();
   if(deductedParts.length)renderParts();
   // Push to cloud immediately on job save — do not wait for debounce
   if(cloudReady){clearTimeout(syncTimer);pushCloud();}
-  updateHdr();renderSaved();renderReport();
+  updateHdr();renderSaved();renderReport();renderPicker();
   let msg='Job "'+nm+'" '+(existing>=0?'updated':'saved')+'!';
   if(deductedParts.length){
     msg+='\n\n📦 Stock automatically updated for '+deductedParts.length+' part'+(deductedParts.length!==1?'s':'')+' (job marked Accepted):\n';
@@ -2138,6 +2166,7 @@ function shopSelChange(){
   const checked=document.querySelectorAll('.line-cb:checked');
   const all=$id('shop-cb-all');
   if(all){all.indeterminate=checked.length>0&&checked.length<cbs.length;all.checked=checked.length>0&&checked.length===cbs.length;}
+  cur.shopChecked=Array.from(checked).map(cb=>cb.dataset.sns);curSave();
   const bar=$id('shop-sel-bar');
   if(bar){
     if(checked.length>0){bar.style.display='flex';const sc=$id('shop-sel-count');if(sc)sc.textContent=checked.length+' item'+(checked.length!==1?'s':'')+' selected';}
@@ -2464,19 +2493,20 @@ function renderShop(){
     } else {
       const inv=dbPart?.inventory||0;
       const toBuy=Math.max(0,l.qty-inv);
-      stockCell='<td class="nr"><input type="number" value="'+inv+'" min="0" style="width:52px;text-align:right" class="stk-inp" data-qty="'+l.qty+'"></td>';
-      buyCell='<td class="nr fw stk-buy">'+toBuy+'</td>';
+      const invShown=(cur.shopStock&&cur.shopStock[l.sns_pn]!=null)?cur.shopStock[l.sns_pn]:inv;
+      stockCell='<td class="nr"><input type="number" value="'+invShown+'" min="0" style="width:64px;text-align:right" class="stk-inp" data-sns="'+e(l.sns_pn)+'" data-qty="'+l.qty+'"></td>';
+      buyCell='<td class="nr fw stk-buy">'+Math.max(0,l.qty-invShown)+'</td>';
     }
     const supSelect='<select class="shop-sup-sel" data-sns="'+e(l.sns_pn)+'" onchange="shopChangeSupplier(this.dataset.sns,this.value)" style="font-size:11px;padding:2px 4px;border:1px solid var(--b);border-radius:4px;max-width:130px">'+
       '<option value="">'+e(defaultSup?'Default: '+defaultSup:'— None —')+'</option>'+
       suppliersDB.map(s=>'<option value="'+e(s.name)+'"'+(effectiveSup===s.name&&overrides[l.sns_pn]?' selected':'')+'>'+e(s.name)+'</option>').join('')+
       '</select>';
-    return'<tr><td style="padding:4px 6px;text-align:center"><input type="checkbox" class="shop-cb line-cb" data-sns="'+e(l.sns_pn||'')+'" data-qty="'+l.qty+'" onchange="shopSelChange()"></td><td><span class="badge bb">'+e(l.sns_pn)+'</span></td>'+
+    return'<tr><td style="padding:4px 6px;text-align:center"><input type="checkbox" class="shop-cb line-cb" data-sns="'+e(l.sns_pn||'')+'" data-qty="'+l.qty+'"'+((cur.shopChecked||[]).includes(l.sns_pn)?' checked':'')+' onchange="shopSelChange()"></td><td><span class="badge bb">'+e(l.sns_pn)+'</span></td>'+
       '<td class="nr">'+l.qty+'</td>'+
       stockCell+buyCell+
       '<td>'+supSelect+'</td>'+
       '<td>'+e(dbPart?.supplier_code||'')+'</td>'+
-      '<td><input type="text" placeholder="Notes…" style="width:110px;font-size:11px"></td></tr>';
+      '<td><input type="text" class="shop-note" data-sns="'+e(l.sns_pn)+'" value="'+e((cur.shopNotes&&cur.shopNotes[l.sns_pn])||'')+'" placeholder="Notes…" style="width:130px;font-size:11px"></td></tr>';
   }
   let rows='';
   supGroups.forEach((parts,supName)=>{
@@ -2486,7 +2516,7 @@ function renderShop(){
       ?'<button class="btn bsm" style="background:rgba(255,255,255,.18);color:#fff;padding:2px 9px;font-size:11px;border:1px solid rgba(255,255,255,.35);margin-left:8px;float:right" data-sup="'+e(supName)+'" onclick="shopGroupQuote(this.dataset.sup)">✉️ Quote</button>'
       :'';
     const emailLabel=hasEmail?'<span style="font-weight:400;font-size:11px;opacity:.75"> &lt;'+e(supObj.email)+'&gt;</span>':'';
-    rows+='<tr><td colspan="7" style="background:var(--p);color:#fff;font-weight:700;font-size:12px;padding:7px 10px">'+e(supName)+emailLabel+quoteBtn+'</td></tr>';
+    rows+='<tr><td colspan="8" style="background:var(--p);color:#fff;font-weight:700;font-size:12px;padding:7px 10px">'+e(supName)+emailLabel+quoteBtn+'</td></tr>';
     rows+=parts.map(partRow).join('');
   });
   const allocNote=hasAlloc?'<p style="font-size:11px;color:#065f46;margin-bottom:6px;font-weight:600">✅ Stock allocated — green column shows units pulled from inventory; To Order is the remaining purchase qty.</p>':'';
@@ -2496,8 +2526,13 @@ function renderShop(){
   document.querySelectorAll('.stk-inp').forEach(inp=>{
     inp.addEventListener('input',function(){
       this.closest('tr').querySelector('.stk-buy').textContent=Math.max(0,(parseInt(this.dataset.qty)||0)-(parseInt(this.value)||0));
+      if(!cur.shopStock)cur.shopStock={};cur.shopStock[this.dataset.sns]=parseInt(this.value)||0;curSave();
     });
   });
+  document.querySelectorAll('.shop-note').forEach(inp=>{
+    inp.addEventListener('input',function(){if(!cur.shopNotes)cur.shopNotes={};if(this.value)cur.shopNotes[this.dataset.sns]=this.value;else delete cur.shopNotes[this.dataset.sns];curSave();});
+  });
+  shopSelChange();
 }
 
 function downloadShopCSV(){
@@ -2516,14 +2551,9 @@ function downloadShopCSV(){
   const rows=[['SNS Part #','QTY Req','To Buy','Supplier Code','Notes']];
   conMap.forEach(l=>{
     const _p4=db.parts.find(p=>p.sns_pn===l.sns_pn);
-    const toBuy=Math.max(0,l.qty-(_p4?.inventory||0));
-    rows.push([l.sns_pn,l.qty,toBuy,_p4?.supplier_code||'','']);
-  });
-  // Capture Notes from live DOM inputs
-  const trs=document.querySelectorAll('#shop-body table tbody tr');
-  trs.forEach((tr,i)=>{
-    const noteInp=tr.querySelector('td:last-child input');
-    if(noteInp&&rows[i+1])rows[i+1][4]=noteInp.value||'';
+    const _inv=(cur.shopStock&&cur.shopStock[l.sns_pn]!=null)?cur.shopStock[l.sns_pn]:(_p4?.inventory||0);
+    const toBuy=Math.max(0,l.qty-_inv);
+    rows.push([l.sns_pn,l.qty,toBuy,_p4?.supplier_code||'',(cur.shopNotes&&cur.shopNotes[l.sns_pn])||'']);
   });
   const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   const blob=new Blob(['﻿',csv],{type:'text/csv;charset=utf-8'});
@@ -2536,6 +2566,7 @@ function downloadShopCSV(){
 
 // ── SAVED JOBS ──
 function renderSaved(){
+  renderPicker();
   const c=$id('saved-body');
   if(!db.jobs.length){c.innerHTML='<div class="empty">No saved jobs yet.</div>';return;}
   c.innerHTML=db.jobs.map(j=>`
@@ -2568,14 +2599,15 @@ function renderSaved(){
 
 function loadJob(id){
   const j=db.jobs.find(x=>x.id===id);if(!j)return;
-  if(cur.lines.length&&!confirm('Replace current job with "'+j.name+'"?'))return;
+  if(cur.loadedId!==id&&jobIsDirty()&&!confirm('You have unsaved changes. Open "'+j.name+'" and discard them?')){renderPicker();return;}
   cur.lines=JSON.parse(JSON.stringify(j.lines));cur.stockAllocated=j.stockAllocated||{};cur.supplierOverrides=j.supplierOverrides||{};
+  cur.shopNotes=JSON.parse(JSON.stringify(j.shopNotes||{}));cur.shopStock=JSON.parse(JSON.stringify(j.shopStock||{}));cur.shopChecked=(j.shopChecked||[]).slice();cur.loadedId=id;
   $id('job-name').value=j.name;$id('job-client').value=j.client||'';$id('job-date').value=j.date||'';$id('job-status').value=j.status||'Quote';$id('job-hwa').value=j.settings?.hwa||'';$id('job-notes').value=j.notes||'';
   $id('job-markup').value=Math.round((j.settings.mp||.15)*100);
   $id('job-risk').value=Math.round((j.settings.rp||.04)*100);
   $id('job-instdisc').value=Math.round((j.settings.id||0)*100);
   $id('job-travel').value=j.settings.th||0;$id('job-misc').value=j.settings.mc||0;$id('job-contractor').value=j.settings.cc||0;$id('job-rate').value=j.settings.hr||150;$id('job-actual').value=j.settings.act||'';
-  curSave();renderJobTable();goTab('job');
+  curSave();renderJobTable();renderPicker();goTab('job');
 }
 
 
