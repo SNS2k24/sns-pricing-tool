@@ -1378,7 +1378,7 @@ async function init(){
   ld.remove();
   $id('job-date').value=new Date().toISOString().slice(0,10);
   wireNav();wireModals();wireParts();wireJob();wireJobSettings();wireSync();wireTemplates();
-  renderParts();renderJobTable();updateHdr();updateSyncBadge();
+  renderParts();renderJobTable();renderPicker();updateHdr();updateSyncBadge();
   wireStock();loadStock();
 }
 
