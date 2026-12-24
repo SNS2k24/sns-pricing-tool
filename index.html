@@ -526,7 +526,6 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
     <div class="ctitle" style="margin:0">Line Items</div>
     <div style="display:flex;gap:5px">
       <button class="btn bo bsm" id="btn-clear-job">🗑 Clear</button>
-      <button class="btn bo bsm" id="btn-alloc-job" title="Allocate in-stock serials to this job">📦 Allocate Stock</button>
       <button class="btn bp bsm" id="btn-save-job">💾 Save Job</button>
     </div>
   </div>
@@ -563,6 +562,7 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;flex-wrap:wrap;gap:6px">
     <div class="ctitle" style="margin:0">Shopping List <span style="font-weight:400;font-size:11px;color:var(--g)">— built from this job, saved with it</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button class="btn bo bsm" id="btn-alloc-job" title="Allocate in-stock serials to this job">📦 Allocate Stock</button>
       <button class="btn bo bsm" onclick="openSmtpModal()">⚙️ SMTP</button>
       <button class="btn bo bsm" id="btn-print">🖨 Print</button>
       <button class="btn bo bsm" id="btn-shop-csv">⬇ CSV</button>
@@ -1335,8 +1335,10 @@ async function commitAlloc(){
   j.parts_used=[...(j.parts_used||[]),...used];
   new Set(used.map(u=>u.sns_pn)).forEach(recalcInventory);
   dbSave();if(cloudReady){clearTimeout(syncTimer);pushCloud();}
+  refreshShopAfterStockChange(used.map(u=>u.sns_pn));
   renderStock();renderAllocModal();
 }
+function refreshShopAfterStockChange(){renderShop();}
 async function returnAllocated(unitId){
   const j=db.jobs.find(x=>x.id===allocJobId),u=stockUnits.find(x=>x.id===unitId);
   if(!j||!u||!confirm('Return '+(u.serial?'serial '+u.serial:u.qty+' unit(s)')+' of '+u.sns_pn+' to stock?'))return;
@@ -1344,6 +1346,7 @@ async function returnAllocated(unitId){
   try{await saveUnits([u]);}catch(ex){u.status='allocated';u.job_id=j.id;$id('ma-err').textContent='Save failed: '+(ex.message||ex);return;}
   j.parts_used=(j.parts_used||[]).filter(x=>x.unit_id!==unitId);
   recalcInventory(u.sns_pn);dbSave();if(cloudReady){clearTimeout(syncTimer);pushCloud();}
+  refreshShopAfterStockChange([u.sns_pn]);
   renderStock();renderAllocModal();
 }
 
@@ -2059,7 +2062,7 @@ async function persistJob(){
   if(deductedParts.length)renderParts();
   // Push to cloud immediately on job save — do not wait for debounce
   if(cloudReady){clearTimeout(syncTimer);pushCloud();}
-  updateHdr();renderSaved();renderReport();renderPicker();
+  updateHdr();renderSaved();renderReport();renderPicker();renderShop();
   let msg='Job "'+nm+'" '+(existing>=0?'updated':'saved')+'!';
   if(deductedParts.length){
     msg+='\n\n📦 Stock automatically updated for '+deductedParts.length+' part'+(deductedParts.length!==1?'s':'')+' (job marked Accepted):\n';
@@ -2378,15 +2381,20 @@ async function sendViaSmtp(){
   }
 }
 
+// Units allocated to the current (saved) job, per part: live from the job's parts_used.
+function shopAllocated(pn){
+  const j=allocJob();
+  const live=j?(j.parts_used||[]).filter(u=>u.sns_pn===pn).reduce((a,u)=>a+(u.qty||0),0):0;
+  // Old jobs only have the legacy count; newer ones record the units, so never add both.
+  return live||((cur.stockAllocated&&cur.stockAllocated[pn])||0);
+}
 function renderShop(){
   const c=$id('shop-body');
   const hasParts=cur.lines.some(l=>!l.type||l.type==='part');
   if(!hasParts){c.innerHTML='<div class="empty">Add items to a job first.</div>';return;}
   const hdr='<p style="font-size:12px;color:var(--g);margin-bottom:9px">Job: <strong>'+e(str('job-name')||'(Unsaved)')+'</strong> &nbsp;|&nbsp; Client: <strong>'+e(str('job-client')||'—')+'</strong> &nbsp;|&nbsp; Date: <strong>'+($id('job-date').value||'—')+'</strong></p>';
-  const hasAlloc=cur.stockAllocated&&Object.keys(cur.stockAllocated).length>0;
-  const stockHdr=hasAlloc
-    ?'<th class="nr" style="color:#065f46">From Stock</th><th class="nr">To Order</th>'
-    :'<th class="nr">In Stock</th><th class="nr">To Buy</th>';
+  const hasAlloc=cur.lines.some(l=>(!l.type||l.type==='part')&&shopAllocated(l.sns_pn)>0);
+  const stockHdr='<th class="nr" style="color:#065f46">Allocated</th><th class="nr">In Stock</th><th class="nr">To Buy</th>';
   const colHdr='<thead><tr><th style="width:28px;padding:4px 6px"><input type="checkbox" id="shop-cb-all" class="shop-cb" title="Select all" onclick="shopToggleAll(this.checked)"></th><th>SNS Part #</th><th class="nr">QTY Req</th>'+stockHdr+'<th>Supplier</th><th>Supplier Code</th><th>Notes</th></tr></thead>';
   // Consolidate quantities across active sections
   const conMap=new Map();
@@ -2414,19 +2422,14 @@ function renderShop(){
     const dbPart=db.parts.find(p=>p.sns_pn===l.sns_pn);
     const defaultSup=dbPart?.trade_supplier||'';
     const effectiveSup=overrides[l.sns_pn]||defaultSup;
-    let stockCell,buyCell;
-    if(hasAlloc){
-      const fromStock=cur.stockAllocated[l.sns_pn]||0;
-      const toOrder=Math.max(0,l.qty-fromStock);
-      stockCell='<td class="nr fw" style="color:#065f46">'+fromStock+'</td>';
-      buyCell='<td class="nr fw '+(toOrder>0?'':'cs')+'">'+toOrder+'</td>';
-    } else {
-      const inv=dbPart?.inventory||0;
-      const toBuy=Math.max(0,l.qty-inv);
-      const invShown=(cur.shopStock&&cur.shopStock[l.sns_pn]!=null)?cur.shopStock[l.sns_pn]:inv;
-      stockCell='<td class="nr"><input type="number" value="'+invShown+'" min="0" style="width:64px;text-align:right" class="stk-inp" data-sns="'+e(l.sns_pn)+'" data-qty="'+l.qty+'"></td>';
-      buyCell='<td class="nr fw stk-buy">'+Math.max(0,l.qty-invShown)+'</td>';
-    }
+    // To Buy = needed - allocated to this job. In Stock is live and informational only:
+    // free units only reduce To Buy once they are allocated, so two jobs can't count the same unit.
+    const alloc=shopAllocated(l.sns_pn);
+    const inv=dbPart?.inventory||0;
+    const toBuy=Math.max(0,l.qty-alloc);
+    const stockCell='<td class="nr fw" style="color:#065f46">'+alloc+'</td>'+
+      '<td class="nr" style="color:var(--g)" title="Free units on the shelf. Allocate them to this job to reduce To Buy.">'+inv+(inv>0&&toBuy>0?' <span class="badge bb" style="font-size:9px">allocate?</span>':'')+'</td>';
+    const buyCell='<td class="nr fw '+(toBuy>0?'':'cs')+'">'+toBuy+'</td>';
     const supSelect='<select class="shop-sup-sel" data-sns="'+e(l.sns_pn)+'" onchange="shopChangeSupplier(this.dataset.sns,this.value)" style="font-size:11px;padding:2px 4px;border:1px solid var(--b);border-radius:4px;max-width:130px">'+
       '<option value="">'+e(defaultSup?'Default: '+defaultSup:'— None —')+'</option>'+
       suppliersDB.map(s=>'<option value="'+e(s.name)+'"'+(effectiveSup===s.name&&overrides[l.sns_pn]?' selected':'')+'>'+e(s.name)+'</option>').join('')+
@@ -2446,19 +2449,13 @@ function renderShop(){
       ?'<button class="btn bsm" style="background:rgba(255,255,255,.18);color:#fff;padding:2px 9px;font-size:11px;border:1px solid rgba(255,255,255,.35);margin-left:8px;float:right" data-sup="'+e(supName)+'" onclick="shopGroupQuote(this.dataset.sup)">✉️ Quote</button>'
       :'';
     const emailLabel=hasEmail?'<span style="font-weight:400;font-size:11px;opacity:.75"> &lt;'+e(supObj.email)+'&gt;</span>':'';
-    rows+='<tr><td colspan="8" style="background:var(--p);color:#fff;font-weight:700;font-size:12px;padding:7px 10px">'+e(supName)+emailLabel+quoteBtn+'</td></tr>';
+    rows+='<tr><td colspan="9" style="background:var(--p);color:#fff;font-weight:700;font-size:12px;padding:7px 10px">'+e(supName)+emailLabel+quoteBtn+'</td></tr>';
     rows+=parts.map(partRow).join('');
   });
-  const allocNote=hasAlloc?'<p style="font-size:11px;color:#065f46;margin-bottom:6px;font-weight:600">✅ Stock allocated — green column shows units pulled from inventory; To Order is the remaining purchase qty.</p>':'';
+  const allocNote=hasAlloc?'<p style="font-size:11px;color:#065f46;margin-bottom:6px;font-weight:600">✅ Allocated = units already assigned to this job. To Buy = QTY Req − Allocated. In Stock is free stock you could allocate instead of buying.</p>':'';
   const consolidatedNote=hasSections?'<p style="font-size:11px;color:var(--g);margin-bottom:6px;font-style:italic">Quantities consolidated across all active sections.</p>':'';
   const body=allocNote+consolidatedNote+'<div class="tw"><table>'+colHdr+'<tbody>'+rows+'</tbody></table></div>';
   c.innerHTML=hdr+body;
-  document.querySelectorAll('.stk-inp').forEach(inp=>{
-    inp.addEventListener('input',function(){
-      this.closest('tr').querySelector('.stk-buy').textContent=Math.max(0,(parseInt(this.dataset.qty)||0)-(parseInt(this.value)||0));
-      if(!cur.shopStock)cur.shopStock={};cur.shopStock[this.dataset.sns]=parseInt(this.value)||0;curSave();
-    });
-  });
   document.querySelectorAll('.shop-note').forEach(inp=>{
     inp.addEventListener('input',function(){if(!cur.shopNotes)cur.shopNotes={};if(this.value)cur.shopNotes[this.dataset.sns]=this.value;else delete cur.shopNotes[this.dataset.sns];curSave();});
   });
@@ -2481,8 +2478,7 @@ function downloadShopCSV(){
   const rows=[['SNS Part #','QTY Req','To Buy','Supplier Code','Notes']];
   conMap.forEach(l=>{
     const _p4=db.parts.find(p=>p.sns_pn===l.sns_pn);
-    const _inv=(cur.shopStock&&cur.shopStock[l.sns_pn]!=null)?cur.shopStock[l.sns_pn]:(_p4?.inventory||0);
-    const toBuy=Math.max(0,l.qty-_inv);
+    const toBuy=Math.max(0,l.qty-shopAllocated(l.sns_pn));
     rows.push([l.sns_pn,l.qty,toBuy,_p4?.supplier_code||'',(cur.shopNotes&&cur.shopNotes[l.sns_pn])||'']);
   });
   const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
