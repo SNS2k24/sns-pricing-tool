@@ -1445,7 +1445,7 @@ function wireSync(){
 }
 
 function exportDB(){
-  const payload={_meta:{exportedAt:new Date().toISOString(),partsCount:db.parts.length,jobsCount:db.jobs.length,templatesCount:(db.templates||[]).length},parts:db.parts,jobs:db.jobs,templates:db.templates||[]};
+  const payload={_meta:{exportedAt:new Date().toISOString(),partsCount:db.parts.length,jobsCount:db.jobs.length,templatesCount:(db.templates||[]).length,stockUnitsCount:stockReady?stockUnits.length:null},parts:db.parts,jobs:db.jobs,templates:db.templates||[],stock_units:stockReady?stockUnits:[]};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
