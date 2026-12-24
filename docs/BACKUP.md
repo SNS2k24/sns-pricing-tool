@@ -19,4 +19,4 @@ Nightly copy of Supabase (parts, jobs, templates, suppliers, stock_units incl. s
 Download a file from R2 (dashboard → bucket → file → Download). Each table is an array of rows exactly as stored in Supabase (`id`, `data`, ...). To restore a table, upsert those rows back (Supabase → Table editor → Import, or ask Claude to do it). Test a restore on a copy first; never replace live data blindly.
 
 ## Also
-The app's **Download backup** button (Parts DB page) saves parts, jobs, templates and stock serial numbers to a JSON file. The old Import JSON button was removed; restores are done from a backup file by Claude, not from the app.
+The app's **Download backup** button (top header, beside the parts and jobs counts) saves parts, jobs, templates, suppliers and stock serial numbers to a JSON file. The old Import JSON button was removed; restores are done from a backup file by Claude, not from the app.
