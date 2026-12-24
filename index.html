@@ -441,8 +441,7 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
   </div>
   <div style="display:flex;gap:6px;align-items:center;padding-top:6px;border-top:1px solid var(--b);margin-top:4px">
     <span style="font-size:11px;color:var(--g);margin-right:2px">💾 Backup:</span>
-    <button class="btn bw bsm" id="btn-export" style="font-size:11px">📤 Export JSON</button>
-    <label class="btn bs bsm" style="cursor:pointer;font-size:11px">📥 Import JSON<input type="file" id="import-file" accept=".json" style="display:none"></label>
+    <button class="btn bw bsm" id="btn-export" style="font-size:11px">💾 Download backup</button>
   </div>
   <div id="part-detail" style="display:none;margin:4px 0 12px"></div>
   <div class="tw" style="max-height:34vh;overflow-y:auto">
@@ -732,24 +731,6 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
   </div>
 </div>
 
-<!-- MODAL: Import Preview -->
-<div class="modal-bg" id="modal-import">
-  <div class="modal" style="max-width:500px">
-    <div class="mhd"><span>📥 Import Database</span><button class="mclose" data-close="modal-import">&times;</button></div>
-    <p style="font-size:13px;color:var(--g);margin-bottom:12px">Review what's in this file, then choose how to import it.</p>
-    <div class="imp-stat" id="imp-stats"></div>
-    <p style="font-size:12px;font-weight:600;color:var(--ts);margin-bottom:8px">How do you want to import?</p>
-    <div class="mode-toggle" style="margin-bottom:12px">
-      <button class="mode-btn active" data-mode="merge">🔀 Merge (Recommended)</button>
-      <button class="mode-btn" data-mode="replace">🔄 Replace All</button>
-    </div>
-    <div id="imp-desc" style="font-size:12px;color:var(--g);padding:9px;background:var(--bg);border-radius:6px;margin-bottom:14px"></div>
-    <div style="display:flex;gap:7px;justify-content:flex-end">
-      <button class="btn bo" data-close="modal-import">Cancel</button>
-      <button class="btn bp" id="btn-do-import">✓ Import Now</button>
-    </div>
-  </div>
-</div>
 
 
 <!-- MODAL: CSV Import -->
@@ -908,7 +889,7 @@ const LR=150;
 
 let db={parts:[],jobs:[]};
 let cur={lines:[]};
-let editId=null,sk='sns_pn',sa=true,pg=1,flt='',selSNS=null,pendingImport=null,importMode='merge';
+let editId=null,sk='sns_pn',sa=true,pg=1,flt='',selSNS=null;
 const PS=25;
 
 function enc(s){return encodeURIComponent(s);}
@@ -1433,15 +1414,7 @@ function wireModals(){
 // ── SYNC ──
 function wireSync(){
   $id('btn-export').addEventListener('click',exportDB);
-  $id('import-file').addEventListener('change',onImportFile);
   $id('btn-dismiss-banner').addEventListener('click',()=>$id('sync-banner').classList.remove('show'));
-  $id('modal-import').addEventListener('click',function(ev){
-    const btn=ev.target.closest('.mode-btn');if(!btn)return;
-    importMode=btn.dataset.mode;
-    document.querySelectorAll('.mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode===importMode));
-    updateImportDesc();
-  });
-  $id('btn-do-import').addEventListener('click',doImport);
 }
 
 function exportDB(){
@@ -1453,60 +1426,6 @@ function exportDB(){
   document.body.appendChild(a);a.click();document.body.removeChild(a);URL.revokeObjectURL(url);
   syncStampSave(new Date().toISOString());updateSyncBadge();
   showBanner('✅ Exported — save this file to your shared OneDrive folder.','#dcfce7');
-}
-
-function onImportFile(ev){
-  const file=ev.target.files[0];if(!file)return;
-  const reader=new FileReader();
-  reader.onload=function(re){
-    try{
-      const data=JSON.parse(re.target.result);
-      if(!data.parts&&!data.jobs)throw new Error('Not a valid SNS Pricing DB file.');
-      pendingImport=data;showImportPreview(data);
-    }catch(err){alert('Could not read file: '+err.message);}
-    ev.target.value='';
-  };
-  reader.readAsText(file);
-}
-
-function showImportPreview(data){
-  const parts=data.parts||[],jobs=data.jobs||[];
-  const newP=parts.filter(p=>!db.parts.find(x=>x.sns_pn===p.sns_pn)).length;
-  const newJ=jobs.filter(j=>!db.jobs.find(x=>x.id===j.id)).length;
-  const meta=data._meta||{};
-  $id('imp-stats').innerHTML=
-    '<div class="imp-box" style="background:rgba(14,181,241,.14);color:#64d2ff"><div class="n">'+parts.length+'</div><div class="l">Parts<br><small>'+newP+' new · '+(parts.length-newP)+' updates</small></div></div>'+
-    '<div class="imp-box" style="background:rgba(48,209,88,.14);color:#32d75b"><div class="n">'+jobs.length+'</div><div class="l">Saved Jobs<br><small>'+newJ+' new</small></div></div>'+
-    (meta.exportedAt?'<div class="imp-box" style="background:rgba(255,255,255,.06);color:#d1d1d6"><div class="n" style="font-size:13px">'+new Date(meta.exportedAt).toLocaleDateString()+'</div><div class="l">Exported on</div></div>':'<div></div>');
-  importMode='merge';
-  document.querySelectorAll('.mode-btn').forEach(b=>b.classList.toggle('active',b.dataset.mode==='merge'));
-  updateImportDesc();openModal('modal-import');
-}
-
-function updateImportDesc(){
-  $id('imp-desc').innerHTML=importMode==='merge'
-    ?'<strong>Merge:</strong> Adds new parts and jobs from the file. Updates existing parts with newer data. Your local jobs not in this file are kept. <em>Best for daily use.</em>'
-    :'<strong style="color:var(--d)">Replace All:</strong> Completely overwrites your local database with this file. Local changes not in this file will be lost. <em>Use when loading a fresh master copy.</em>';
-}
-
-function doImport(){
-  if(!pendingImport){closeModal('modal-import');return;}
-  const parts=pendingImport.parts||[],jobs=pendingImport.jobs||[];
-  let stats={pa:0,pu:0,ja:0};
-  if(importMode==='replace'){
-    db.parts=parts;db.jobs=jobs;db.templates=pendingImport.templates||[];stats.pa=parts.length;stats.ja=jobs.length;
-  }else{
-    parts.forEach(p=>{const i=db.parts.findIndex(x=>x.sns_pn===p.sns_pn);i>=0?(db.parts[i]={...db.parts[i],...p},stats.pu++):(db.parts.push(p),stats.pa++);});
-    jobs.forEach(j=>{if(!db.jobs.find(x=>x.id===j.id)){db.jobs.push(j);stats.ja++;}});
-    db.jobs.sort((a,b)=>b.id-a.id);
-    const tmpls=pendingImport.templates||[];tmpls.forEach(t=>{if(!db.templates.find(x=>x.id===t.id)){db.templates.unshift(t);}});
-  }
-  dbSave();syncStampSave(new Date().toISOString());updateHdr();renderParts();updateSyncBadge();
-  closeModal('modal-import');pendingImport=null;
-  const msg=importMode==='replace'
-    ?'✅ Replaced: '+stats.pa+' parts, '+stats.ja+' jobs loaded.'
-    :'✅ Merged: '+stats.pa+' parts added, '+stats.pu+' updated, '+stats.ja+' jobs added.';
-  showBanner(msg,'#dcfce7');
 }
 
 function showBanner(msg,bg){
