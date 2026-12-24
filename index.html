@@ -305,11 +305,15 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
 @media print{
   .top-chrome,header,nav,#panel-parts,#panel-saved,#panel-templates,#panel-report,#panel-stock,
   #panel-job>main>.card:not(#shop-card),#shop-card .btn,#shop-sel-bar,
-  footer,#shop-card .stk-inp,
+  footer,#shop-card .shop-note,#shop-card .shop-screen-note,
+  /* Shopping list prints only SNS Part # (2), To Buy (6) and Notes (9) */
   #shop-card th:nth-child(1),#shop-card td:nth-child(1),
   #shop-card th:nth-child(3),#shop-card td:nth-child(3),
   #shop-card th:nth-child(4),#shop-card td:nth-child(4),
-  #shop-card th:nth-child(6),#shop-card td:nth-child(6){display:none!important}
+  #shop-card th:nth-child(5),#shop-card td:nth-child(5),
+  #shop-card th:nth-child(7),#shop-card td:nth-child(7),
+  #shop-card th:nth-child(8),#shop-card td:nth-child(8){display:none!important}
+  #shop-card .shop-note-print{display:block!important;white-space:pre-wrap;word-break:break-word;color:#111!important}
   body{background:#fff!important;color:#111!important}
   .card{background:#fff!important;border:none!important;box-shadow:none!important;padding:0!important}
   .tw{overflow:visible;border:none!important;background:#fff!important}
@@ -331,6 +335,7 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
 .shop-cb{width:15px;height:15px;cursor:pointer;accent-color:var(--p);vertical-align:middle}
 .sup-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--bdr)}
 .sup-row:last-child{border-bottom:none}
+#shop-card .shop-note-print{display:none}
 #shop-sel-bar{
   background:linear-gradient(135deg,#159fd4,#0a77a8);color:#fff;
   padding:10px 14px;border-radius:12px;display:none;align-items:center;gap:10px;
@@ -2439,7 +2444,7 @@ function renderShop(){
       stockCell+buyCell+
       '<td>'+supSelect+'</td>'+
       '<td>'+e(dbPart?.supplier_code||'')+'</td>'+
-      '<td><input type="text" class="shop-note" data-sns="'+e(l.sns_pn)+'" value="'+e((cur.shopNotes&&cur.shopNotes[l.sns_pn])||'')+'" placeholder="Notes…" style="width:130px;font-size:11px"></td></tr>';
+      '<td><input type="text" class="shop-note" data-sns="'+e(l.sns_pn)+'" value="'+e((cur.shopNotes&&cur.shopNotes[l.sns_pn])||'')+'" placeholder="Notes…" style="width:130px;font-size:11px"><div class="shop-note-print">'+e((cur.shopNotes&&cur.shopNotes[l.sns_pn])||'')+'</div></td></tr>';
   }
   let rows='';
   supGroups.forEach((parts,supName)=>{
@@ -2452,12 +2457,12 @@ function renderShop(){
     rows+='<tr><td colspan="9" style="background:var(--p);color:#fff;font-weight:700;font-size:12px;padding:7px 10px">'+e(supName)+emailLabel+quoteBtn+'</td></tr>';
     rows+=parts.map(partRow).join('');
   });
-  const allocNote=hasAlloc?'<p style="font-size:11px;color:#065f46;margin-bottom:6px;font-weight:600">✅ Allocated = units already assigned to this job. To Buy = QTY Req − Allocated. In Stock is free stock you could allocate instead of buying.</p>':'';
+  const allocNote=hasAlloc?'<p class="shop-screen-note" style="font-size:11px;color:#065f46;margin-bottom:6px;font-weight:600">✅ Allocated = units already assigned to this job. To Buy = QTY Req − Allocated. In Stock is free stock you could allocate instead of buying.</p>':'';
   const consolidatedNote=hasSections?'<p style="font-size:11px;color:var(--g);margin-bottom:6px;font-style:italic">Quantities consolidated across all active sections.</p>':'';
   const body=allocNote+consolidatedNote+'<div class="tw"><table>'+colHdr+'<tbody>'+rows+'</tbody></table></div>';
   c.innerHTML=hdr+body;
   document.querySelectorAll('.shop-note').forEach(inp=>{
-    inp.addEventListener('input',function(){if(!cur.shopNotes)cur.shopNotes={};if(this.value)cur.shopNotes[this.dataset.sns]=this.value;else delete cur.shopNotes[this.dataset.sns];curSave();});
+    inp.addEventListener('input',function(){const pr=this.nextElementSibling;if(pr)pr.textContent=this.value;if(!cur.shopNotes)cur.shopNotes={};if(this.value)cur.shopNotes[this.dataset.sns]=this.value;else delete cur.shopNotes[this.dataset.sns];curSave();});
   });
   shopSelChange();
 }
