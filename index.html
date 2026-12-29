@@ -905,6 +905,8 @@ function canon(v){
   return JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)
     ?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
 }
+// The row's own id is the one that counts: a few records have none inside their data
+function fromRow(x){return{...x.data,id:x.id};}
 function rowsOf(t){return t==='suppliers'?suppliersDB:(db[t]||[]);}
 function setSynced(t,rows){synced[t]=new Map(rows.map(x=>[String(x.id),canon(x)]));}
 function putLocal(t,row){
@@ -951,7 +953,7 @@ async function fetchRows(t,ids){
   for(let i=0;i<ids.length;i+=100){
     const r=await supa.from(t).select('id,data').in('id',ids.slice(i,i+100));
     if(r.error)throw r.error;
-    r.data.forEach(x=>out.set(String(x.id),x.data));
+    r.data.forEach(x=>out.set(String(x.id),fromRow(x)));
   }
   return out;
 }
@@ -1044,7 +1046,7 @@ async function fetchAll(){
   const bad=res.find(r=>r.error);if(bad)throw bad.error;
   // No parts back means the login lacks access, not that the database is empty
   if(!res[0].data.length)throw new Error('No parts returned: check this login has access');
-  return res.map(r=>r.data.map(x=>x.data));
+  return res.map(r=>r.data.map(fromRow));
 }
 function useCloud([parts,jobs,templates,suppliers]){
   db={parts,jobs:jobs.sort((a,b)=>new Date(b.savedAt||0)-new Date(a.savedAt||0)),templates};
@@ -1131,7 +1133,7 @@ async function jobSaveCheck(nm){
   try{
     if(hasUnsynced()){clearTimeout(syncTimer);if(!await pushCloud())throw new Error('earlier changes not saved');}
     const byName=await supa.from('jobs').select('id,data').eq('name',nm);if(byName.error)throw byName.error;
-    row=byName.data.map(x=>x.data).find(x=>x.id===cur.loadedId)||byName.data[0]?.data;
+    const found=byName.data.map(fromRow);row=found.find(x=>x.id===cur.loadedId)||found[0];
   }catch(err){
     alert('Could not check the database, so the job was not saved. Your work is still on screen. Check your connection and try again.');return false;
   }
