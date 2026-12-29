@@ -39,18 +39,19 @@ globalThis.fetch = async (url, opts = {}) => {
   return ok(body);
 };
 const { default: worker } = await import(join(dir, 'w.mjs'));
-const env = { SUPABASE_URL: 'http://x', SUPABASE_SERVICE_KEY: 'k' };
+const SECRET = 'test-secret-0123456789-abcdef';
+const env = { SUPABASE_URL: 'http://x', SUPABASE_SERVICE_KEY: 'k', MCP_SHARED_SECRET: SECRET };
 let rid = 0;
 async function call(name, args) {
-  const r = await worker.fetch(new Request('http://w', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args } }) }), env);
+  const r = await worker.fetch(new Request('http://w/' + SECRET, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args } }) }), env);
   const j = await r.json(); const t = j.result.content[0].text;
   try { return JSON.parse(t); } catch { return { error: t }; }
 }
 const inv = pn => T.parts.find(p => p.data.sns_pn === pn).data.inventory;
 
-test('lists 11 tools', async () => {
-  const r = await worker.fetch(new Request('http://w', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env);
-  assert.equal((await r.json()).result.tools.length, 11);
+test('lists 13 tools', async () => {
+  const r = await worker.fetch(new Request('http://w/' + SECRET, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env);
+  assert.equal((await r.json()).result.tools.length, 13);
 });
 
 test('receive_stock previews, then writes on confirm', async () => {
@@ -113,4 +114,61 @@ test('list_stock hides 0-stock parts', async () => {
   const r = await call('list_stock', {});
   assert.equal(r.count, 1); assert.equal(r.parts[0].units[0].serial, 'S1');
   assert.equal((await call('list_stock', { include_zero: true })).count, 2);
+});
+
+// ── Sign-in ──
+const list = (url, headers = {}, e = env) => worker.fetch(new Request(url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), e);
+test('refuses callers without the secret', async () => {
+  assert.equal((await list('http://w')).status, 401);
+  assert.equal((await list('http://w/wrong')).status, 401);
+  assert.equal((await list('http://w', { Authorization: 'Bearer wrong' })).status, 401);
+  assert.equal((await list('http://w/?k=' + SECRET)).status, 401);
+});
+test('accepts the secret in the header or the address', async () => {
+  assert.equal((await list('http://w', { Authorization: 'Bearer ' + SECRET })).status, 200);
+  assert.equal((await list('http://w/' + SECRET)).status, 200);
+  assert.equal((await list('http://w/' + SECRET + '/')).status, 200);
+});
+test('serves nothing if the secret is missing or short', async () => {
+  assert.equal((await list('http://w/', {}, { ...env, MCP_SHARED_SECRET: undefined })).status, 503);
+  assert.equal((await list('http://w/short', {}, { ...env, MCP_SHARED_SECRET: 'short' })).status, 503);
+});
+
+// ── Parts ──
+test('add_part previews, then adds once', async () => {
+  fresh();
+  const a = { sns_pn: 'CAM9', description: 'New camera', buy_price: 200, packaging_min: 5, programming_min: 10, install_min: 70 };
+  const p = await call('add_part', a);
+  assert.equal(p.written, false); assert.equal(T.parts.length, 2);
+  assert.equal(p.would_add.total_time_min, 85); assert.equal(p.would_add.total_install_cost, 212.5);
+  const d = await call('add_part', { ...a, confirm: true });
+  assert.equal(d.written, true); assert.equal(T.parts.length, 3);
+  const row = T.parts[2]; assert.equal(row.id, row.data.id); assert.equal(row.data.inventory, 0);
+  assert.equal((await call('add_part', { ...a, sns_pn: 'cam9', confirm: true })).ok, false); assert.equal(T.parts.length, 3);
+  assert.equal((await call('get_part', { sns_pn: 'CAM9' })).part.buy_price, 200);
+});
+test('add_part copies times and rejects bad input', async () => {
+  fresh(); T.parts[0].data.install_min = 60;
+  assert.equal((await call('add_part', { sns_pn: 'X', description: 'x', buy_price: 1, copy_times_from: 'NVR1' })).would_add.total_install_cost, 150);
+  for (const bad of [{ buy_price: 0 }, { buy_price: -1 }, { buy_price: '5' }, { description: ' ' }, { link: 'javascript:x' }, { copy_times_from: 'NOPE' }])
+    assert.equal((await call('add_part', { sns_pn: 'X', description: 'x', buy_price: 1, confirm: true, ...bad })).ok, false);
+  assert.equal(T.parts.length, 2);
+});
+test('update_part changes only what is given, never stock', async () => {
+  fresh(); T.parts[0].data.inventory = 3; delete T.parts[0].data.id;
+  const p = await call('update_part', { sns_pn: 'NVR1', buy_price: 550, inventory: 99 });
+  assert.equal(p.written, false); assert.deepEqual(p.would_change.buy_price, { from: 500, to: 550 }); assert.equal(T.parts[0].data.buy_price, 500);
+  await call('update_part', { sns_pn: 'NVR1', buy_price: 550, inventory: 99, confirm: true });
+  const d = T.parts[0].data;
+  assert.equal(d.buy_price, 550); assert.equal(d.inventory, 3); assert.equal(d.description, 'Dahua NVR'); assert.equal(d.id, 1);
+  assert.equal((await call('update_part', { sns_pn: 'NVR', buy_price: 1, confirm: true })).ok, false);
+});
+
+// ── Quotes ──
+test('create_quote overwrites a quote but never an accepted job', async () => {
+  fresh();
+  const lines = [{ sns_pn: 'NVR1', qty: 1 }];
+  assert.equal((await call('create_quote', { name: 'Quote Only', lines, overwrite: true })).ok, true);
+  const r = await call('create_quote', { name: 'Smith CCTV', lines, overwrite: true });
+  assert.equal(r.ok, false); assert.equal(T.jobs[0].data.status, 'Accepted');
 });

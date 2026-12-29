@@ -37,7 +37,7 @@ dialog, leave **Production** ticked and **Previews** unticked, then:
 |---|---|---|
 | `SUPABASE_URL` | `https://kkqrykvfoesavoeqrnhq.supabase.co` | no — not sensitive |
 | `SUPABASE_SERVICE_KEY` | the `service_role` key from step 1 | **yes** — tick Secret |
-| `MCP_SHARED_SECRET` | optional — see step 5 | **yes** |
+| `MCP_SHARED_SECRET` | required, see step 5 | **yes** |
 
 Use **+ Add** to put both rows in the same dialog, then
 **Add variable and deploy**. That deploys as part of the same action — no
@@ -47,33 +47,34 @@ separate redeploy needed.
 
     curl https://sns-pricing-mcp.<your-subdomain>.workers.dev
 
-Expect `{"name":"SNS Pricing MCP — Safe Nest","version":"1.0.0","status":"ok"}`.
+Expect `{"name":"SNS Pricing MCP — Safe Nest","version":"1.2.0","status":"ok"}`.
 
 Then check the tools list:
 
-    curl -X POST https://sns-pricing-mcp.<your-subdomain>.workers.dev \
+    curl -X POST https://sns-pricing-mcp.<your-subdomain>.workers.dev/<secret> \
       -H "Content-Type: application/json" \
       -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
-Eleven tools should come back (version 1.1.0).
+Thirteen tools should come back (version 1.2.0). Without the secret you get `Unauthorized`.
 
-## 5. Lock the endpoint (recommended)
+## 5. The secret (required since 1.2.0)
 
-As written, anyone who knows the URL can read your parts DB and write quotes —
-same exposure as the ServiceM8 worker, but this one writes. Two options:
+`MCP_SHARED_SECRET` is a random string of 24 or more letters, numbers, `-` or `_`.
+Make a 40-character one in a password manager and keep it there. Until it is set,
+the worker refuses every request. Claude can send it in either of two ways:
 
-- **Shared secret:** set `MCP_SHARED_SECRET` to a long random string. The worker
-  then requires `Authorization: Bearer <secret>`. Only do this if you can set a
-  custom header when adding the connector in Claude — check the Add custom
-  connector dialog first, and leave the secret unset if you can't.
-- **Cloudflare Access:** put the worker behind Access with a service token.
-  Stronger, slightly more setup.
+- **Request header** (better, but in beta, so the option may not be there): add the
+  connector with the plain worker address and the header
+  `Authorization: Bearer <secret>`.
+- **Address:** use `https://sns-pricing-mcp.<your-subdomain>.workers.dev/<secret>`
+  as the connector address. Treat that whole address like a password.
 
-Either beats relying on the URL being hard to guess.
+To change it, set a new value here, then update the connector in Claude.
 
 ## 6. Add it to Claude
 
-**Settings → Connectors → Add custom connector**, paste the worker URL.
+**Customize → Connectors → Add custom connector**, using step 5. Name it
+`Sns-pricing-claude`, the name the SNS skills look for.
 Then start a fresh conversation so the connector loads.
 
 ## 7. Verify end to end
@@ -104,10 +105,12 @@ cent. Then try `create_quote` and confirm the quote appears in the app.
 | `receive_stock` | Add received parts to stock from an invoice or label photo. Preview first, writes only with `confirm: true` |
 | `allocate_to_job` | Allocate in-stock units (by serial, or bulk qty) to an Accepted job. Preview first |
 | `attach_parts_to_job` | Record PN/SN/supplier/invoice on a job straight from an invoice, no stock change. Preview first |
+| `add_part` | Add a part. Preview first. Can copy install times from a similar part |
+| `update_part` | Change a part's price or details. Preview first. Cannot rename, delete or change stock |
 
 The stock tools need the `stock_units` table (`db/migrations/001_stock_units.sql`).
 To update an existing deployment, paste the new `sns_pricing_worker.js` over the
-old one in Cloudflare and redeploy. No new secrets are needed.
+old one in Cloudflare and redeploy.
 
 ## Built-in guardrails
 
@@ -116,10 +119,11 @@ old one in Cloudflare and redeploy. No new secrets are needed.
   deduction that follows) stays a decision made in the app.
 - An ambiguous or unmatched part returns the candidate list as an error rather
   than a guess.
-- `create_quote` refuses a duplicate name unless `overwrite: true` is passed.
-- The `parts` table is read-only to this worker, apart from one field: the stock
-  tools keep `inventory` equal to the number of in-stock units, exactly as the app
-  does. Prices and everything else are never changed, and quoting never touches stock.
+- `create_quote` refuses a duplicate name unless `overwrite: true` is passed, and never
+  overwrites a job that is Accepted, Completed or Declined, or that has parts recorded.
+- Quoting never changes the `parts` table. Parts change only through `add_part` and
+  `update_part`, and the stock tools keep `inventory` equal to the in-stock units.
+  Nothing here can delete a part.
 - Stock tools preview by default and write nothing without `confirm: true`. Only exact
   part-number matches are accepted, serial numbers must be unique per part, and
   `allocate_to_job` only works on jobs already Accepted in the app (the worker still
@@ -139,13 +143,9 @@ live at the top of the worker: `LABOUR_RATE_DEFAULT`, `TRAVEL_RATE`, `GST_RATE`,
 
 ## After it works
 
-Two follow-ons worth doing:
+One follow-on worth doing:
 
 1. **Add `get_job_by_number` to the ServiceM8 worker.** Right now `search_jobs`
    matches description and address only, so going from a job number to a job
    means fetching and filtering on `generated_job_id`. A direct lookup is a
    ten-line addition to `servicem8_worker.js`.
-2. **Lock down the anon key.** With the service key in the worker, Claude no
-   longer needs the public anon key to be all-powerful. Turning on RLS means
-   adding auth to the app itself, so it's its own project — but it's the fix for
-   the parts DB currently being readable by anyone with the hosted URL.
