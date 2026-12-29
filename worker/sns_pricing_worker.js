@@ -9,13 +9,15 @@
  * Deploy to Cloudflare Workers, then add the worker URL as a custom MCP
  * connector in Claude → Settings → Connectors.
  *
+ * v1.2: sign-in required; add_part and update_part; protected quotes.
  * v1.1: stock tools (list_stock, receive_stock, allocate_to_job, attach_parts_to_job).
  *
  * Secrets to set in Settings → Variables & Secrets:
  *   SUPABASE_URL          https://kkqrykvfoesavoeqrnhq.supabase.co
  *   SUPABASE_SERVICE_KEY  service_role key (Supabase → Settings → API)
- *   MCP_SHARED_SECRET     optional; if set, callers must send
- *                         Authorization: Bearer <value>
+ *   MCP_SHARED_SECRET     required, 24+ characters. Callers prove they know it by
+ *                         Authorization: Bearer <value>, or by using the address
+ *                         https://<worker>/<value>. Without it nothing is served.
  *
  * The service_role key bypasses RLS and must never leave the worker.
  * Putting it here is what later lets you lock down the public anon key.
@@ -99,7 +101,7 @@ const TOOLS = [
   },
   {
     name: "create_quote",
-    description: "Price the lines and SAVE the quote to the Job Pricing Tool. Always saved with status 'Quote' and no stock deduction — accepting a quote stays a human action in the app. Refuses if a quote with the same name exists unless overwrite is true.",
+    description: "Price the lines and SAVE the quote to the Job Pricing Tool. Always saved with status 'Quote' and no stock deduction — accepting a quote stays a human action in the app. Refuses if a quote with the same name exists unless overwrite is true, and never overwrites one that is Accepted, Completed or Declined, or that has parts or stock recorded.",
     inputSchema: {
       type: "object",
       properties: {
@@ -233,6 +235,53 @@ const TOOLS = [
       },
       required: ["job", "parts"]
     }
+  },
+  {
+    name: "add_part",
+    description: "Add a new part to the SNS parts database. Search with find_part first. Install minutes can be given, or copied from a similar part with copy_times_from. Without confirm:true this only previews and writes nothing, so show the user the preview and get their OK first. Stock starts at 0; use receive_stock for stock.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sns_pn: { type: "string", description: "New SNS part number, in the house style, e.g. 'DAHUA - 6MP(3666)'" },
+        supplier_code: { type: "string" },
+        description: { type: "string" },
+        buy_price: { type: "number", description: "What SNS pays per unit, ex GST" },
+        trade_price: { type: "number" },
+        rrp: { type: "number" },
+        trade_supplier: { type: "string" },
+        link: { type: "string", description: "https product page" },
+        packaging_min: { type: "number" },
+        programming_min: { type: "number" },
+        install_min: { type: "number" },
+        serialised: { type: "boolean", description: "false for bulk items such as cable, connectors and batteries" },
+        copy_times_from: { type: "string", description: "Exact part number of a similar part to copy install minutes from" },
+        confirm: { type: "boolean", default: false }
+      },
+      required: ["sns_pn", "description", "buy_price"]
+    }
+  },
+  {
+    name: "update_part",
+    description: "Change details of one existing part, matched by exact SNS part number. Only the fields given are changed. Cannot rename or delete a part, or change stock. Saved quotes keep the price they were made with. Without confirm:true this only previews, so show the user the before and after and get their OK first.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        sns_pn: { type: "string", description: "Exact SNS part number" },
+        supplier_code: { type: "string" },
+        description: { type: "string" },
+        buy_price: { type: "number", description: "What SNS pays per unit, ex GST" },
+        trade_price: { type: "number" },
+        rrp: { type: "number" },
+        trade_supplier: { type: "string" },
+        link: { type: "string", description: "https product page" },
+        packaging_min: { type: "number" },
+        programming_min: { type: "number" },
+        install_min: { type: "number" },
+        serialised: { type: "boolean", description: "false for bulk items such as cable, connectors and batteries" },
+        confirm: { type: "boolean", default: false }
+      },
+      required: ["sns_pn"]
+    }
   }
 ];
 
@@ -262,12 +311,10 @@ async function supaUpsert(env, table, rows) {
   return res.json();
 }
 
-let partsCache = null;
+// Always read fresh: a kept copy made new parts and prices show up late.
 async function loadParts(env) {
-  if (partsCache) return partsCache;
   const rows = await supaGet(env, "parts?select=id,data");
-  partsCache = rows.map(r => r.data).filter(Boolean);
-  return partsCache;
+  return rows.filter(r => r.data).map(r => Object.assign({}, r.data, { id: r.id }));
 }
 
 async function loadJobs(env) {
@@ -501,7 +548,6 @@ async function recalcInventory(env, pns) {
     const row = await getPartRow(env, pn);
     if (row) await supaUpsert(env, "parts", [{ id: row.id, data: Object.assign({}, row.data, { inventory: total }) }]);
   }
-  partsCache = null;
 }
 
 function suggest(parts, pn) {
@@ -687,6 +733,87 @@ async function stockTool(name, args, env, parts) {
   return null;
 }
 
+// ── ADD / UPDATE PARTS ────────────────────────────────────────────────────────
+// Same fields and sums as savePartForm() in index.html.
+
+const TEXT_FIELDS = ["supplier_code", "description", "trade_supplier", "link"];
+const PRICE_FIELDS = ["buy_price", "trade_price", "rrp"];
+const TIME_FIELDS = ["packaging_min", "programming_min", "install_min"];
+const brisbaneToday = () => new Date(Date.now() + 10 * 3600e3).toISOString().slice(0, 10);
+
+function readPartFields(args) {
+  const f = {}, problems = [];
+  for (const k of TEXT_FIELDS) if (args[k] !== undefined) f[k] = String(args[k] ?? "").trim();
+  for (const k of [...PRICE_FIELDS, ...TIME_FIELDS]) {
+    if (args[k] === undefined) continue;
+    const n = args[k];
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0) problems.push(`${k} must be a number, 0 or more.`);
+    else f[k] = n;
+  }
+  if (args.serialised !== undefined) f.serialised = args.serialised !== false;
+  if (f.description === "") problems.push("description cannot be empty.");
+  if (f.buy_price === 0) problems.push("buy_price must be more than 0.");
+  if (f.link && !/^https?:\/\//i.test(f.link)) problems.push("link must start with https://");
+  return { f, problems };
+}
+function withInstallTotals(p) {
+  const t = TIME_FIELDS.reduce((a, k) => a + (p[k] || 0), 0);
+  return Object.assign({}, p, { total_time_min: t, total_install_cost: round2(t / 60 * LABOUR_RATE_DEFAULT) });
+}
+
+async function partTool(name, args, env, parts) {
+  const pn = (args.sns_pn || "").trim();
+  if (!pn) return out({ ok: false, written: false, error: "sns_pn is required." });
+  const { f, problems } = readPartFields(args);
+  const fail = extra => out(Object.assign({ ok: false, written: false, problems, note: "Nothing was written." }, extra));
+
+  if (name === "add_part") {
+    const clash = parts.find(p => (p.sns_pn || "").trim().toLowerCase() === pn.toLowerCase());
+    if (clash) return fail({ error: "That part number already exists. Use update_part to change it.", existing: partSummary(clash) });
+    if (!f.description) problems.push("description is required.");
+    if (f.buy_price === undefined) problems.push("buy_price is required.");
+    const times = {};
+    if (args.copy_times_from) {
+      const like = parts.find(p => p.sns_pn === args.copy_times_from);
+      if (!like) return fail({ error: "copy_times_from is not an exact part number.", candidates: suggest(parts, args.copy_times_from) });
+      TIME_FIELDS.forEach(k => { times[k] = like[k] || 0; });
+    }
+    if (problems.length) return fail();
+    const part = withInstallTotals(Object.assign({
+      id: Date.now(), sns_pn: pn, supplier_code: "", description: "", rrp: null, trade_price: null, buy_price: null,
+      trade_supplier: "", packaging_min: 0, programming_min: 0, install_min: 0, inventory: 0, link: "",
+      serialised: true, price_checked: brisbaneToday()
+    }, times, f));
+    const warnings = [];
+    if (!part.total_time_min) warnings.push("Install time is 0 minutes, so quotes will include no install cost for this part.");
+    if (part.supplier_code) {
+      const same = parts.filter(p => (p.supplier_code || "").toLowerCase() === part.supplier_code.toLowerCase());
+      if (same.length) warnings.push(`Supplier code already used by: ${same.map(p => p.sns_pn).join(", ")}`);
+    }
+    if (!args.confirm) return out({ ok: true, written: false, would_add: part, warnings, note: "Preview only. Show this to the user and call again with confirm:true once they agree." });
+    // Plain insert, so an id already in use can never be overwritten
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/parts`, {
+      method: "POST", headers: supaHeaders(env, { "Prefer": "return=minimal" }), body: JSON.stringify([{ id: part.id, data: part }])
+    });
+    if (!res.ok) throw new Error(`Adding the part failed: ${res.status} ${await res.text()}`);
+    return out({ ok: true, written: true, added: part, warnings });
+  }
+
+  const row = await getPartRow(env, pn);
+  if (!row) return fail({ error: "No part with this exact part number. Do not guess; ask the user.", candidates: suggest(parts, pn) });
+  if (problems.length) return fail();
+  const now = Object.assign({}, row.data, { id: row.id });
+  let next = Object.assign({}, now, f);
+  if (TIME_FIELDS.some(k => k in f)) next = withInstallTotals(next);
+  if ("buy_price" in f) next.price_checked = brisbaneToday();
+  const changes = {};
+  for (const k of Object.keys(next)) if (next[k] !== now[k]) changes[k] = { from: now[k] ?? null, to: next[k] };
+  if (!Object.keys(changes).length) return out({ ok: true, written: false, note: "Nothing to change: the part already has these details." });
+  if (!args.confirm) return out({ ok: true, written: false, sns_pn: pn, would_change: changes, note: "Preview only. Show this to the user and call again with confirm:true once they agree." });
+  await supaUpsert(env, "parts", [{ id: row.id, data: next }]);
+  return out({ ok: true, written: true, sns_pn: pn, changed: changes });
+}
+
 // ── TOOL DISPATCH ─────────────────────────────────────────────────────────────
 
 async function callTool(name, args, env) {
@@ -737,6 +864,15 @@ async function callTool(name, args, env) {
         error: "A quote with that name already exists.",
         existing: { id: existing.id, name: existing.name, status: existing.status, savedAt: existing.savedAt, totals: existing.totals },
         hint: "Ask the user whether to update it (pass overwrite:true) or use a different name."
+      }, null, 2);
+    }
+
+    // Replacing one of these would wipe its status, serials and stock record
+    if (existing && ((existing.status || "Quote") !== "Quote" || existing.stockDeducted || (existing.parts_used || []).length)) {
+      return JSON.stringify({
+        ok: false,
+        error: `"${existing.name}" is ${existing.status || "Quote"} or has parts recorded on it, so it cannot be overwritten.`,
+        hint: "Save the changes as a revision with a new name, e.g. add (Rev 2)."
       }, null, 2);
     }
 
@@ -832,7 +968,24 @@ async function callTool(name, args, env) {
     return stockTool(name, args, env, parts);
   }
 
+  if (name === "add_part" || name === "update_part") return partTool(name, args, env, parts);
+
   throw new Error(`Unknown tool: ${name}`);
+}
+
+// ── SIGN-IN ───────────────────────────────────────────────────────────────────
+
+async function sameText(a, b) {
+  const h = async t => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)));
+  const [x, y] = await Promise.all([h(a), h(b)]);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+async function signedIn(request, secret) {
+  const auth = request.headers.get("Authorization") || "";
+  if (auth.startsWith("Bearer ") && await sameText(auth.slice(7).trim(), secret)) return true;
+  return sameText(new URL(request.url).pathname.split("/")[1] || "", secret);
 }
 
 // ── MCP PLUMBING ──────────────────────────────────────────────────────────────
@@ -846,7 +999,7 @@ async function handleMessage(msg, env) {
       result: {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "sns-pricing", version: "1.1.0" }
+        serverInfo: { name: "sns-pricing", version: "1.2.0" }
       }
     };
   }
@@ -880,20 +1033,17 @@ export default {
 
     if (request.method === "GET") {
       return new Response(
-        JSON.stringify({ name: "SNS Pricing MCP — Safe Nest", version: "1.1.0", status: "ok" }),
+        JSON.stringify({ name: "SNS Pricing MCP — Safe Nest", version: "1.2.0", status: "ok" }),
         { headers: { ...CORS, "Content-Type": "application/json" } }
       );
     }
 
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: CORS });
 
-    if (env.MCP_SHARED_SECRET) {
-      const auth = request.headers.get("Authorization") || "";
-      if (auth !== `Bearer ${env.MCP_SHARED_SECRET}`) {
-        return new Response(JSON.stringify({ error: "Unauthorized" }),
-          { status: 401, headers: { ...CORS, "Content-Type": "application/json" } });
-      }
-    }
+    const secret = (env.MCP_SHARED_SECRET || "").trim();
+    const deny = (status, error) => new Response(JSON.stringify({ error }), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+    if (!/^[A-Za-z0-9_-]{24,}$/.test(secret)) return deny(503, "MCP_SHARED_SECRET must be set in Cloudflare: 24 or more letters, numbers, - or _");
+    if (!await signedIn(request, secret)) return deny(401, "Unauthorized");
 
     if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_KEY) {
       return new Response(
