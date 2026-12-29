@@ -551,7 +551,6 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
     <div class="ctitle" style="margin:0">Shopping List <span style="font-weight:400;font-size:11px;color:var(--g)">— built from this job, saved with it</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn bo bsm" id="btn-alloc-job" title="Allocate in-stock serials to this job">📦 Allocate Stock</button>
-      <button class="btn bo bsm" onclick="openSmtpModal()">⚙️ SMTP</button>
       <button class="btn bo bsm" id="btn-print">🖨 Print</button>
       <button class="btn bo bsm" id="btn-shop-csv">⬇ CSV</button>
     </div>
@@ -842,33 +841,10 @@ a.el{color:#64d2ff;text-decoration:none;font-size:14px}
       <button class="btn bp" onclick="sendViaMailto()">&#x2709;&#xfe0f; Open in Email Client</button>
       <button class="btn bo" onclick="copyQuoteBody()">&#x2398; Copy Body</button>
     </div>
-    <details style="margin-top:14px">
-      <summary style="font-size:12px;font-weight:700;cursor:pointer;color:var(--p);user-select:none">&#x2709; Send Directly via Resend</summary>
-      <div style="margin-top:10px;padding:10px;background:var(--bg);border-radius:6px;font-size:12px">
-        <p style="color:var(--g);margin-bottom:8px">Sends directly via Resend API — no relay, no backend needed. <a href="#" onclick="event.preventDefault();closeModal('modal-quote');openSmtpModal()">Email settings &#x2192;</a></p>
-        <div style="display:flex;align-items:center;gap:10px">
-          <button class="btn bp bsm" id="btn-send-smtp" onclick="sendViaSmtp()">Send via Resend</button>
-          <span id="smtp-send-status" style="font-size:12px"></span>
-        </div>
-      </div>
-    </details>
   </div>
 </div>
 
 <!-- EMAIL SETTINGS MODAL -->
-<div class="modal-bg" id="modal-smtp">
-  <div class="modal" style="width:420px">
-    <div class="mhd"><span>&#x2709; Email Settings</span><button class="mclose" data-close="modal-smtp">&times;</button></div>
-    <p style="font-size:11px;color:var(--g);margin-bottom:14px">Emails are sent via <strong>Resend</strong> through a Supabase Edge Function — your API key lives securely in Supabase secrets, never in the browser.</p>
-    <div class="fg" style="margin-bottom:8px"><label>From Name</label><input type="text" id="smtp-from-name" style="width:100%" placeholder="Safe Nest Solutions"></div>
-    <div class="fg" style="margin-bottom:10px"><label>From Email <span style="font-weight:400;color:var(--g)">(verified Resend domain — or leave blank to use onboarding@resend.dev for testing)</span></label><input type="email" id="smtp-from-email" style="width:100%" placeholder="purchasing@safenestsolutions.com.au"></div>
-    <p style="font-size:11px;color:var(--g);background:var(--bg);padding:9px 11px;border-radius:6px;margin-bottom:14px">&#x2139;&#xfe0f; One-time setup required: deploy the <code>send-quote</code> Edge Function to Supabase and set your Resend API key as a secret. See <code>supabase/functions/send-quote/DEPLOY.md</code>. No domain verification needed to test — leave From Email blank to use Resend's shared address.</p>
-    <div style="display:flex;gap:7px;justify-content:flex-end">
-      <button class="btn bo" data-close="modal-smtp">Cancel</button>
-      <button class="btn bp" onclick="saveSmtpSettings()">Save</button>
-    </div>
-  </div>
-</div>
 
 <script>
 // Parts and prices are never stored in this file: the repo and page are public.
@@ -2222,20 +2198,12 @@ async function writeJob(){
   let inCloud=false;
   if(cloudReady){clearTimeout(syncTimer);inCloud=await pushCloud();}
   updateHdr();renderSaved();renderReport();renderPicker();renderShop();
-  let msg='Job "'+nm+'" '+(existing>=0?'updated':'saved')+(inCloud?'!':' on this device only. It has not reached the database yet. Keep this page open until the top button stops showing a warning.');
-  if(deductedParts.length){
-    msg+='\n\n📦 Stock automatically updated for '+deductedParts.length+' part'+(deductedParts.length!==1?'s':'')+' (job marked Accepted):\n';
-    msg+=deductedParts.map(d=>'  • '+d.sns+': −'+d.deduct+' → '+d.remaining+' remaining').join('\n');
-  }
-  if(needSerials)msg+='\n\n🏷 '+needSerials+' serialised item'+(needSerials!==1?'s':'')+' still need serial numbers: use 📦 Allocate Stock.';
-  msg+='\n\nRemember to Export and upload to your shared OneDrive folder.';
-  alert(msg);
+  alert(inCloud?'Job has been saved successfully':'Job saved on this device only. It has not reached the database yet. Keep this page open until the top button stops showing a warning.');
 }
 
 // ── SHOPPING LIST ──
 // ── Supplier & Quote Management ───────────────────────────────────────────
 let suppliersDB=[];
-let emailCfg={fromName:'Safe Nest Solutions',fromEmail:''};
 let _editSupIdx=-1;
 
 function suppLoad(){
@@ -2246,12 +2214,6 @@ function suppSave(){
   localStorage.setItem('sns_suppliers',JSON.stringify(suppliersDB));
   dirtySeq++;
   if(cloudReady){clearTimeout(syncTimer);syncTimer=setTimeout(pushCloud,900);}
-}
-function smtpLoad(){
-  try{const s=JSON.parse(localStorage.getItem('sns_email'));if(s)emailCfg={...emailCfg,...s};}catch{}
-}
-function smtpSave(){
-  localStorage.setItem('sns_email',JSON.stringify(emailCfg));
 }
 
 function shopSelChange(){
@@ -2470,7 +2432,7 @@ function buildQuoteDraft(){
     '─'.repeat(72)+'\n'+
     lines.join('\n')+'\n\n'+
     'Please provide pricing and lead times at your earliest convenience.\n\n'+
-    'Kind regards,\nSafe Nest Solutions\n'+(emailCfg.fromEmail||'admin@safenestsolutions.com.au');
+    'Kind regards,\nSafe Nest Solutions\n'+'admin@safenestsolutions.com.au';
   $id('quote-body').value=body;
 }
 
@@ -2494,52 +2456,8 @@ function copyQuoteBody(){
   }).catch(()=>{$id('quote-body').select();document.execCommand('copy');});
 }
 
-function openSmtpModal(){
-  smtpLoad();
-  $id('smtp-from-name').value=emailCfg.fromName||'Safe Nest Solutions';
-  $id('smtp-from-email').value=emailCfg.fromEmail||'';
-  openModal('modal-smtp');
-}
 
-function saveSmtpSettings(){
-  emailCfg={
-    fromName:($id('smtp-from-name').value||'').trim()||'Safe Nest Solutions',
-    fromEmail:($id('smtp-from-email').value||'').trim()
-  };
-  smtpSave();
-  closeModal('modal-smtp');
-  const el=$id('hdr-sync');if(el){const t=el.textContent;el.textContent='✓ Email settings saved';setTimeout(()=>el.textContent=t,2000);}
-}
 
-async function sendViaSmtp(){
-  smtpLoad();
-  const st=$id('smtp-send-status');
-  const btn=$id('btn-send-smtp');
-  const selIdx=$id('quote-supplier').value;
-  if(selIdx===''){if(st)st.textContent='⚠ Select a supplier first.';return;}
-  const sup=suppliersDB[parseInt(selIdx)];
-  if(!sup){if(st)st.textContent='⚠ Supplier not found.';return;}
-  if(st)st.textContent='Sending…';
-  if(btn)btn.disabled=true;
-  try{
-    const{data,error}=await supa.functions.invoke('send-quote',{
-      body:{
-        to:sup.email,
-        toName:sup.name,
-        subject:$id('quote-subject').value||'Quote Request',
-        body:$id('quote-body').value||'',
-        fromName:emailCfg.fromName||'Safe Nest Solutions',
-        fromEmail:emailCfg.fromEmail||''
-      }
-    });
-    if(error){let msg=error.message;try{const b=await error.context?.json();if(b?.error)msg=b.error;}catch{}throw new Error(msg);}
-    if(st)st.textContent='✓ Sent successfully!';
-  }catch(err){
-    if(st)st.textContent='⚠ '+(err.message||'Send failed — function not yet deployed, see Email Settings.');
-  }finally{
-    if(btn)btn.disabled=false;
-  }
-}
 
 // Units allocated to the current (saved) job, per part: live from the job's parts_used.
 function shopAllocated(pn){
